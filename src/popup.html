@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Change My Host — Site &amp; Host Inspector</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a
+        class="brand"
+        href="https://changemyhost.com/"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        change<span class="brand-accent">my</span>host
+      </a>
+      <span class="pill">Site Inspector</span>
+    </header>
+
+    <main class="container">
+      <form id="lookup-form" class="search-form">
+        <label class="sr-only" for="domain-input">Website domain</label>
+        <input
+          id="domain-input"
+          name="site"
+          type="text"
+          inputmode="url"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          maxlength="200"
+          placeholder="example.com"
+        />
+        <button id="submit-btn" type="submit">Check</button>
+      </form>
+
+      <div id="status-box" class="status-box hidden" role="status"></div>
+      <div id="error-box" class="error-box hidden" role="alert"></div>
+
+      <section id="report-section" class="report-section hidden" aria-live="polite">
+        <div class="report-head">
+          <div>
+            <p class="report-eyebrow">Live domain check</p>
+            <h1 id="report-domain" class="report-domain"></h1>
+          </div>
+          <button id="copy-btn" type="button" class="copy-btn">Copy report</button>
+        </div>
+
+        <p id="unreachable-note" class="note hidden">
+          Site did not respond over HTTP; showing public DNS &amp; domain records.
+        </p>
+
+        <dl id="report-rows" class="rows"></dl>
+
+        <div class="actions">
+          <a
+            id="quote-cta"
+            class="cta-primary"
+            href="https://changemyhost.com/contact/?from=extension"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Get a free moving plan
+          </a>
+          <a
+            id="migration-link"
+            class="cta-secondary hidden"
+            href="https://changemyhost.com/migration/"
+            target="_blank"
+            rel="noopener noreferrer"
+          ></a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <a href="https://changemyhost.com/tools/" target="_blank" rel="noopener noreferrer">
+        All 8 free tools
+      </a>
+      <span>·</span>
+      <a href="https://changemyhost.com/" target="_blank" rel="noopener noreferrer">
+        changemyhost.com
+      </a>
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
