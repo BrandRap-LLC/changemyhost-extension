@@ -216,7 +216,7 @@ test("buildRows and Markdown/share exports format reports accurately", () => {
 
   assert.equal(
     shareReportUrl("changemyhost.com"),
-    "https://changemyhost.com/tools/who-hosts-my-website/?site=changemyhost.com",
+    "https://changemyhost.com/audit/?site=changemyhost.com",
   );
   assert.equal(
     externalToolLinks("changemyhost.com").compare,

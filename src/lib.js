@@ -73,7 +73,7 @@ export function hostMigrationFor(hostName) {
  * Builds a shareable public lookup URL for the inspected domain.
  */
 export function shareReportUrl(domain) {
-  return `https://changemyhost.com/tools/who-hosts-my-website/?site=${encodeURIComponent(
+  return `https://changemyhost.com/audit/?site=${encodeURIComponent(
     domain || "",
   )}`;
 }
