@@ -41,28 +41,42 @@ test("buildRows handles Cloudflare-masked sites and direct GoDaddy WordPress sit
     hiddenBehind: "Cloudflare",
     cdn: { name: "Cloudflare", evidence: ["IP 104.21.36.150 is on Cloudflare"] },
     build: { name: "Next.js", confidence: "confirmed", addons: [], evidence: ["/_next/static/"] },
-    dns: { name: "Cloudflare", nameservers: ["apollo.ns.cloudflare.com"] },
+    dns: {
+      name: "Cloudflare",
+      nameservers: [
+        "apollo.ns.cloudflare.com",
+        "sharon.ns.cloudflare.com",
+        "ns3.example.com",
+        "ns4.example.com",
+        "ns5.example.com",
+      ],
+    },
     email: { name: "Cloudflare Email Routing", evidence: ["route2.mx.cloudflare.net"] },
     registrar: { name: "GoDaddy.com, LLC", expires: "2027-09-27T00:58:08Z" },
-    speed: { ms: 42, https: true },
+    speed: { ms: 42, https: true, redirectsToHttps: true },
     server: { ip: "104.21.36.150", network: "Cloudflare, Inc." },
   };
   const cfRows = buildRows(cfReport);
   assert.equal(cfRows[0].value, "Hidden behind Cloudflare");
   assert.equal(cfRows.find((r) => r.id === "speed")?.badge, "Fast");
+  assert.equal(cfRows.find((r) => r.id === "https")?.badge, "Secure");
+  assert.equal(cfRows.find((r) => r.id === "https")?.detail, "Redirects HTTP → HTTPS");
+  assert.match(cfRows.find((r) => r.id === "dns")?.detail ?? "", /\(\+2 more\)$/);
 
   const gdReport = {
     domain: "example.com",
     reachable: true,
     host: { name: "GoDaddy", confidence: "likely", evidence: ["ASN AS26496"] },
     build: { name: "WordPress", version: "6.6", addons: ["WooCommerce"] },
-    speed: { ms: 920, https: false },
+    speed: { ms: 920, https: false, redirectsToHttps: false },
   };
   const gdRows = buildRows(gdReport);
   assert.equal(gdRows[0].value, "Probably GoDaddy");
   assert.equal(gdRows.find((r) => r.id === "build")?.value, "WordPress 6.6 + WooCommerce");
   assert.equal(gdRows.find((r) => r.id === "speed")?.badge, "Slow");
   assert.equal(gdRows.find((r) => r.id === "https")?.value, "No HTTPS detected");
+  assert.equal(gdRows.find((r) => r.id === "https")?.badge, "Insecure");
+  assert.equal(gdRows.find((r) => r.id === "https")?.detail, "HTTP does not redirect to HTTPS");
 
   const plain = formatPlainTextReport(gdReport);
   assert.match(plain, /Site Inspector Report — example\.com/);
@@ -75,12 +89,14 @@ test("build artifacts exist and manifests are valid for Chrome, Firefox, and Saf
     readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"),
   );
   assert.equal(chromeManifest.manifest_version, 3);
+  assert.equal(chromeManifest.version, "1.0.1");
   assert.deepEqual(chromeManifest.permissions, ["activeTab"]);
   assert.equal(chromeManifest.homepage_url, "https://changemyhost.com/tools/");
 
   const ffManifest = JSON.parse(
     readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"),
   );
+  assert.equal(ffManifest.version, "1.0.1");
   assert.equal(
     ffManifest.browser_specific_settings.gecko.id,
     "site-inspector@changemyhost.com",

@@ -87,4 +87,22 @@ execFileSync(
   { stdio: "inherit" },
 );
 
+// Xcode 27's converter uses the app name for the parent bundle ID while prefixing the extension with --bundle-identifier.
+const xcprojPath = join(
+  SAFARI,
+  "Change My Host Inspector",
+  "Change My Host Inspector.xcodeproj",
+  "project.xcproj",
+);
+const xcproj = readFileSync(xcprojPath, "utf8")
+  .replaceAll(
+    '"com.changemyhost.Change-My-Host-Inspector"',
+    '"com.changemyhost.inspector"',
+  )
+  .replaceAll(
+    '"MARKETING_VERSION": "1.0"',
+    `"MARKETING_VERSION": "${baseManifest.version}"`,
+  );
+writeFileSync(xcprojPath, xcproj);
+
 console.log("Built Chrome/Edge zip, Firefox zip, and Safari Xcode project.");

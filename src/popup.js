@@ -12,7 +12,10 @@ const form = document.getElementById("lookup-form");
 const domainInput = document.getElementById("domain-input");
 const submitBtn = document.getElementById("submit-btn");
 const statusBox = document.getElementById("status-box");
+const skeletonBox = document.getElementById("skeleton-box");
 const errorBox = document.getElementById("error-box");
+const errorText = document.getElementById("error-text");
+const retryBtn = document.getElementById("retry-btn");
 const reportSection = document.getElementById("report-section");
 const reportDomain = document.getElementById("report-domain");
 const unreachableNote = document.getElementById("unreachable-note");
@@ -22,6 +25,9 @@ const quoteCta = document.getElementById("quote-cta");
 const migrationLink = document.getElementById("migration-link");
 
 let currentReport = null;
+let activeController = null;
+let requestSeq = 0;
+let lastQuery = "";
 
 function setStatus(message) {
   if (!message) {
@@ -33,13 +39,19 @@ function setStatus(message) {
   statusBox.classList.remove("hidden");
 }
 
-function setError(message) {
+function setLoading(loading) {
+  skeletonBox.classList.toggle("hidden", !loading);
+}
+
+function setError(message, canRetry = false) {
   if (!message) {
     errorBox.classList.add("hidden");
-    errorBox.textContent = "";
+    errorText.textContent = "";
+    retryBtn.classList.add("hidden");
     return;
   }
-  errorBox.textContent = message;
+  errorText.textContent = message;
+  retryBtn.classList.toggle("hidden", !canRetry);
   errorBox.classList.remove("hidden");
 }
 
@@ -112,36 +124,84 @@ function renderReport(report) {
 async function runLookup(rawInput) {
   const host = extractHostname(rawInput);
   if (!host) {
+    if (activeController) activeController.abort("cancelled");
+    requestSeq += 1;
+    setLoading(false);
     reportSection.classList.add("hidden");
     setStatus("");
     setError("Enter a public website domain (for example: mybakery.com).");
+    submitBtn.disabled = false;
     return;
   }
 
+  lastQuery = host;
   domainInput.value = host;
   setError("");
+  setStatus("");
   reportSection.classList.add("hidden");
-  setStatus(`Inspecting ${host}…`);
+  setLoading(true);
   submitBtn.disabled = true;
 
+  if (activeController) activeController.abort("superseded");
+  const seq = ++requestSeq;
+  const controller = new AbortController();
+  activeController = controller;
+  const timer = setTimeout(() => controller.abort("timeout"), 12000);
+
   try {
-    const res = await fetch(`${API_BASE}?site=${encodeURIComponent(host)}`);
+    const res = await fetch(`${API_BASE}?site=${encodeURIComponent(host)}`, {
+      signal: controller.signal,
+    });
+    if (seq !== requestSeq) return;
     if (!res.ok) {
       const msg = await res.text();
       throw new Error(msg || `Lookup returned HTTP ${res.status}`);
     }
     const report = await res.json();
-    setStatus("");
+    if (seq !== requestSeq) return;
+    setLoading(false);
     renderReport(report);
   } catch (err) {
-    setStatus("");
-    setError(
-      err instanceof Error && err.message
+    if (seq !== requestSeq || controller.signal.reason === "superseded" || controller.signal.reason === "cancelled") {
+      return;
+    }
+    setLoading(false);
+    const timedOut = controller.signal.reason === "timeout";
+    const msg = timedOut
+      ? `Lookup timed out for ${host}.`
+      : err instanceof Error && err.message
         ? err.message
-        : "Could not inspect this site right now.",
-    );
+        : "Could not inspect this site right now.";
+    setError(msg, true);
   } finally {
-    submitBtn.disabled = false;
+    clearTimeout(timer);
+    if (seq === requestSeq) {
+      activeController = null;
+      submitBtn.disabled = false;
+    }
+  }
+}
+
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback for extension popups without clipboard-write focus.
+    }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    ta.remove();
   }
 }
 
@@ -160,12 +220,16 @@ form.addEventListener("submit", (e) => {
   runLookup(domainInput.value);
 });
 
+retryBtn.addEventListener("click", () => {
+  if (lastQuery) runLookup(lastQuery);
+});
+
 copyBtn.addEventListener("click", async () => {
   if (!currentReport) return;
   const text = formatPlainTextReport(currentReport);
   try {
-    await navigator.clipboard.writeText(text);
-    copyBtn.textContent = "Copied!";
+    const ok = await copyText(text);
+    copyBtn.textContent = ok ? "Copied!" : "Copy failed";
     setTimeout(() => {
       copyBtn.textContent = "Copy report";
     }, 1500);

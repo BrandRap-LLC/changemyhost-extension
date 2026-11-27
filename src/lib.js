@@ -120,13 +120,16 @@ export function buildRows(report) {
   }
 
   if (report.dns) {
+    const ns = report.dns.nameservers ?? [];
+    const nsDetail =
+      ns.length > 3
+        ? `${ns.slice(0, 3).join(", ")} (+${ns.length - 3} more)`
+        : ns.join(", ");
     rows.push({
       id: "dns",
       label: "DNS",
       value: maybeName(report.dns),
-      detail: report.dns.nameservers?.length
-        ? report.dns.nameservers.join(", ")
-        : "",
+      detail: nsDetail,
     });
   }
 
@@ -170,12 +173,19 @@ export function buildRows(report) {
       tone: speedTone,
       detail: "",
     });
+    let httpsDetail = "";
+    if (report.speed.redirectsToHttps === true) {
+      httpsDetail = "Redirects HTTP \u2192 HTTPS";
+    } else if (report.speed.redirectsToHttps === false) {
+      httpsDetail = "HTTP does not redirect to HTTPS";
+    }
     rows.push({
       id: "https",
       label: "SSL / HTTPS",
       value: report.speed.https ? "Valid HTTPS" : "No HTTPS detected",
+      badge: report.speed.https ? "Secure" : "Insecure",
       tone: report.speed.https ? "fast" : "slow",
-      detail: "",
+      detail: httpsDetail,
     });
   }
 

@@ -77,15 +77,15 @@
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/Change My Host Inspector.app", "id": "B929D10830B8F89800D86327", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/Change My Host Inspector Extension.appex", "id": "B929D12330B8F89A00D86327", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Change My Host Inspector/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/Change My Host Inspector.app", "id": "B9E7B40C30B907160060BB03", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/Change My Host Inspector Extension.appex", "id": "B9E7B42730B907170060BB03", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Change My Host Inspector/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
   "targets": [
     {
       "name": "Change My Host Inspector",
-      "id": "B929D10730B8F89800D86327",
+      "id": "B9E7B40B30B907160060BB03",
       "product": "Products/Change My Host Inspector.app",
       "product-type": "application",
       "dependencies": [
@@ -122,14 +122,14 @@
           "$(inherited)",
           "@executable_path/../Frameworks",
         ],
-        "MARKETING_VERSION": "1.0",
+        "MARKETING_VERSION": "1.0.1",
         "OTHER_LDFLAGS": [
           "-framework",
           "SafariServices",
           "-framework",
           "WebKit",
         ],
-        "PRODUCT_BUNDLE_IDENTIFIER": "com.changemyhost.Change-My-Host-Inspector",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.changemyhost.inspector",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "REGISTER_APP_GROUPS": "YES",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
@@ -141,7 +141,7 @@
       },
     }, {
       "name": "Change My Host Inspector Extension",
-      "id": "B929D12230B8F89A00D86327",
+      "id": "B9E7B42630B907170060BB03",
       "product": "Products/Change My Host Inspector Extension.appex",
       "product-type": "app-extension",
       "build-phases": [
@@ -165,7 +165,7 @@
           "@executable_path/../../../../Frameworks",
         ],
         "MACOSX_DEPLOYMENT_TARGET": "12.0",
-        "MARKETING_VERSION": "1.0",
+        "MARKETING_VERSION": "1.0.1",
         "OTHER_LDFLAGS": [
           "-framework",
           "SafariServices",

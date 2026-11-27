@@ -37,7 +37,17 @@
       </form>
 
       <div id="status-box" class="status-box hidden" role="status"></div>
-      <div id="error-box" class="error-box hidden" role="alert"></div>
+      <div id="skeleton-box" class="skeleton-box hidden" aria-hidden="true">
+        <div class="skeleton-line w-45"></div>
+        <div class="skeleton-line w-85"></div>
+        <div class="skeleton-line w-70"></div>
+        <div class="skeleton-line w-90"></div>
+        <div class="skeleton-line w-60"></div>
+      </div>
+      <div id="error-box" class="error-box hidden" role="alert">
+        <span id="error-text" class="error-text"></span>
+        <button id="retry-btn" type="button" class="retry-btn hidden">Retry</button>
+      </div>
 
       <section id="report-section" class="report-section hidden" aria-live="polite">
         <div class="report-head">
@@ -78,6 +88,14 @@
     <footer class="footer">
       <a href="https://changemyhost.com/tools/" target="_blank" rel="noopener noreferrer">
         All 8 free tools
+      </a>
+      <span>·</span>
+      <a
+        href="https://changemyhost.com/tools/hosting-cost-calculator/"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Cost calculator
       </a>
       <span>·</span>
       <a href="https://changemyhost.com/" target="_blank" rel="noopener noreferrer">
