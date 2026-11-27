@@ -55,14 +55,29 @@
             <p class="report-eyebrow">Live domain check</p>
             <h1 id="report-domain" class="report-domain"></h1>
           </div>
-          <button id="copy-btn" type="button" class="copy-btn">Copy report</button>
+          <div class="report-tools">
+            <button id="copy-btn" type="button" class="copy-btn">Copy</button>
+            <button id="copy-md-btn" type="button" class="copy-btn">MD</button>
+            <button id="share-btn" type="button" class="copy-btn">Share link</button>
+          </div>
         </div>
+
+        <ul id="risk-alerts" class="risk-alerts hidden"></ul>
 
         <p id="unreachable-note" class="note hidden">
           Site did not respond over HTTP; showing public DNS &amp; domain records.
         </p>
 
         <dl id="report-rows" class="rows"></dl>
+
+        <div class="quick-links">
+          <a id="pagespeed-link" href="https://pagespeed.web.dev/" target="_blank" rel="noopener noreferrer">
+            PageSpeed ↗
+          </a>
+          <a id="mxtoolbox-link" href="https://mxtoolbox.com/" target="_blank" rel="noopener noreferrer">
+            MXToolbox ↗
+          </a>
+        </div>
 
         <div class="actions">
           <a
@@ -83,11 +98,22 @@
           ></a>
         </div>
       </section>
+
+      <details id="history-section" class="history-section hidden">
+        <summary class="history-summary">
+          <span id="history-title">Recent (0)</span>
+          <span class="history-actions">
+            <button id="export-csv-btn" type="button" class="mini-btn">CSV</button>
+            <button id="clear-history-btn" type="button" class="mini-btn">Clear</button>
+          </span>
+        </summary>
+        <ul id="history-list" class="history-list"></ul>
+      </details>
     </main>
 
     <footer class="footer">
       <a href="https://changemyhost.com/tools/" target="_blank" rel="noopener noreferrer">
-        All 8 free tools
+        All 8 tools
       </a>
       <span>·</span>
       <a

@@ -1,12 +1,20 @@
 import {
   buildRows,
+  computeRiskAlerts,
+  externalToolLinks,
   extractHostname,
+  formatHistoryCsv,
+  formatMarkdownReport,
   formatPlainTextReport,
   hostMigrationFor,
+  parseWpAssetsFromUrls,
+  shareReportUrl,
+  upsertHistory,
 } from "./lib.js";
 
 const extApi = globalThis.browser ?? globalThis.chrome;
 const API_BASE = "https://changemyhost.com/api/lookup";
+const HISTORY_KEY = "cmh_recent_reports";
 
 const form = document.getElementById("lookup-form");
 const domainInput = document.getElementById("domain-input");
@@ -18,16 +26,29 @@ const errorText = document.getElementById("error-text");
 const retryBtn = document.getElementById("retry-btn");
 const reportSection = document.getElementById("report-section");
 const reportDomain = document.getElementById("report-domain");
+const riskAlerts = document.getElementById("risk-alerts");
 const unreachableNote = document.getElementById("unreachable-note");
 const reportRows = document.getElementById("report-rows");
 const copyBtn = document.getElementById("copy-btn");
+const copyMdBtn = document.getElementById("copy-md-btn");
+const shareBtn = document.getElementById("share-btn");
+const pagespeedLink = document.getElementById("pagespeed-link");
+const mxtoolboxLink = document.getElementById("mxtoolbox-link");
 const quoteCta = document.getElementById("quote-cta");
 const migrationLink = document.getElementById("migration-link");
+const historySection = document.getElementById("history-section");
+const historyTitle = document.getElementById("history-title");
+const historyList = document.getElementById("history-list");
+const exportCsvBtn = document.getElementById("export-csv-btn");
+const clearHistoryBtn = document.getElementById("clear-history-btn");
 
 let currentReport = null;
+let currentLiveTabInfo = null;
 let activeController = null;
 let requestSeq = 0;
 let lastQuery = "";
+let historyCache = [];
+let activeTabHost = "";
 
 function setStatus(message) {
   if (!message) {
@@ -55,17 +76,101 @@ function setError(message, canRetry = false) {
   errorBox.classList.remove("hidden");
 }
 
-function renderReport(report) {
+async function loadHistory() {
+  if (extApi?.storage?.local?.get) {
+    try {
+      const data = await extApi.storage.local.get(HISTORY_KEY);
+      if (Array.isArray(data?.[HISTORY_KEY])) historyCache = data[HISTORY_KEY];
+    } catch {
+      // Ignore storage access failures outside extension contexts.
+    }
+  }
+  renderHistory();
+}
+
+async function saveHistory(next) {
+  historyCache = next;
+  if (extApi?.storage?.local?.set) {
+    try {
+      await extApi.storage.local.set({ [HISTORY_KEY]: next });
+    } catch {
+      // Ignore storage errors in standalone contexts.
+    }
+  }
+  renderHistory();
+}
+
+function renderHistory() {
+  while (historyList.firstChild) historyList.removeChild(historyList.firstChild);
+  if (!historyCache.length) {
+    historySection.classList.add("hidden");
+    return;
+  }
+  historyTitle.textContent = `Recent (${historyCache.length})`;
+  for (const item of historyCache) {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "history-item-btn";
+
+    const dom = document.createElement("span");
+    dom.textContent = item.domain;
+    const meta = document.createElement("span");
+    meta.className = "history-item-meta";
+    meta.textContent = item.host || item.builtWith || "";
+
+    btn.appendChild(dom);
+    btn.appendChild(meta);
+    btn.addEventListener("click", () => runLookup(item.domain));
+    li.appendChild(btn);
+    historyList.appendChild(li);
+  }
+  historySection.classList.remove("hidden");
+}
+
+async function scanActiveTabWpAssets(targetDomain) {
+  if (!extApi?.scripting?.executeScript || !extApi?.tabs?.query) return null;
+  const cleanTarget = targetDomain.replace(/^www\./, "");
+  const cleanActive = activeTabHost.replace(/^www\./, "");
+  if (!cleanActive || cleanActive !== cleanTarget) return null;
+
+  try {
+    const tabs = await extApi.tabs.query({ active: true, currentWindow: true });
+    const tabId = tabs?.[0]?.id;
+    if (!tabId) return null;
+    const res = await extApi.scripting.executeScript({
+      target: { tabId },
+      func: () =>
+        Array.from(document.querySelectorAll("script[src], link[href]"), (el) =>
+          el.getAttribute("src") || el.getAttribute("href") || "",
+        ),
+    });
+    const urls = res?.[0]?.result;
+    return parseWpAssetsFromUrls(urls);
+  } catch {
+    return null;
+  }
+}
+
+function renderReport(report, liveTabInfo = null) {
   currentReport = report;
+  currentLiveTabInfo = liveTabInfo;
   reportDomain.textContent = report.domain;
   unreachableNote.classList.toggle("hidden", Boolean(report.reachable));
 
-  // Clear and rebuild rows strictly via textContent (required for AMO safety).
-  while (reportRows.firstChild) {
-    reportRows.removeChild(reportRows.firstChild);
+  // Clear and rebuild alerts & rows strictly via textContent (required for AMO safety).
+  while (riskAlerts.firstChild) riskAlerts.removeChild(riskAlerts.firstChild);
+  const alerts = computeRiskAlerts(report);
+  for (const alert of alerts) {
+    const li = document.createElement("li");
+    li.className = alert.tone === "info" ? "risk-alert risk-alert-info" : "risk-alert";
+    li.textContent = alert.text;
+    riskAlerts.appendChild(li);
   }
+  riskAlerts.classList.toggle("hidden", alerts.length === 0);
 
-  for (const row of buildRows(report)) {
+  while (reportRows.firstChild) reportRows.removeChild(reportRows.firstChild);
+  for (const row of buildRows(report, liveTabInfo)) {
     const item = document.createElement("div");
     item.className = row.highlight ? "row row-highlight" : "row";
 
@@ -103,6 +208,10 @@ function renderReport(report) {
 
     reportRows.appendChild(item);
   }
+
+  const extLinks = externalToolLinks(report.domain);
+  pagespeedLink.href = extLinks.pagespeed;
+  mxtoolboxLink.href = extLinks.mxtoolbox;
 
   quoteCta.href = `https://changemyhost.com/contact/?website=${encodeURIComponent(
     report.domain,
@@ -149,9 +258,10 @@ async function runLookup(rawInput) {
   const timer = setTimeout(() => controller.abort("timeout"), 12000);
 
   try {
-    const res = await fetch(`${API_BASE}?site=${encodeURIComponent(host)}`, {
-      signal: controller.signal,
-    });
+    const [res, liveTabInfo] = await Promise.all([
+      fetch(`${API_BASE}?site=${encodeURIComponent(host)}`, { signal: controller.signal }),
+      scanActiveTabWpAssets(host),
+    ]);
     if (seq !== requestSeq) return;
     if (!res.ok) {
       const msg = await res.text();
@@ -160,9 +270,14 @@ async function runLookup(rawInput) {
     const report = await res.json();
     if (seq !== requestSeq) return;
     setLoading(false);
-    renderReport(report);
+    renderReport(report, liveTabInfo);
+    await saveHistory(upsertHistory(historyCache, report));
   } catch (err) {
-    if (seq !== requestSeq || controller.signal.reason === "superseded" || controller.signal.reason === "cancelled") {
+    if (
+      seq !== requestSeq ||
+      controller.signal.reason === "superseded" ||
+      controller.signal.reason === "cancelled"
+    ) {
       return;
     }
     setLoading(false);
@@ -205,6 +320,22 @@ async function copyText(text) {
   }
 }
 
+function wireCopyButton(btn, label, getter) {
+  btn.addEventListener("click", async () => {
+    if (!currentReport) return;
+    const text = getter();
+    try {
+      const ok = await copyText(text);
+      btn.textContent = ok ? "Copied!" : "Failed";
+    } catch {
+      btn.textContent = "Failed";
+    }
+    setTimeout(() => {
+      btn.textContent = label;
+    }, 1500);
+  });
+}
+
 async function getActiveTabUrl() {
   if (!extApi?.tabs?.query) return "";
   try {
@@ -224,23 +355,37 @@ retryBtn.addEventListener("click", () => {
   if (lastQuery) runLookup(lastQuery);
 });
 
-copyBtn.addEventListener("click", async () => {
-  if (!currentReport) return;
-  const text = formatPlainTextReport(currentReport);
-  try {
-    const ok = await copyText(text);
-    copyBtn.textContent = ok ? "Copied!" : "Copy failed";
-    setTimeout(() => {
-      copyBtn.textContent = "Copy report";
-    }, 1500);
-  } catch {
-    copyBtn.textContent = "Copy failed";
-  }
+wireCopyButton(copyBtn, "Copy", () => formatPlainTextReport(currentReport, currentLiveTabInfo));
+wireCopyButton(copyMdBtn, "MD", () => formatMarkdownReport(currentReport, currentLiveTabInfo));
+wireCopyButton(shareBtn, "Share link", () => shareReportUrl(currentReport.domain));
+
+exportCsvBtn.addEventListener("click", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  if (!historyCache.length) return;
+  const csv = formatHistoryCsv(historyCache);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "changemyhost-inspections.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+clearHistoryBtn.addEventListener("click", async (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  await saveHistory([]);
 });
 
 (async () => {
+  await loadHistory();
   const activeUrl = await getActiveTabUrl();
   const host = extractHostname(activeUrl);
+  activeTabHost = host || "";
   if (host) {
     await runLookup(host);
   } else {

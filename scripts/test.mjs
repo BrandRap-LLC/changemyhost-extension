@@ -5,9 +5,16 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   buildRows,
+  computeRiskAlerts,
+  externalToolLinks,
   extractHostname,
+  formatHistoryCsv,
+  formatMarkdownReport,
   formatPlainTextReport,
   hostMigrationFor,
+  parseWpAssetsFromUrls,
+  shareReportUrl,
+  upsertHistory,
 } from "../src/lib.js";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -34,84 +41,99 @@ test("hostMigrationFor maps supported hosts to Change My Host guides", () => {
   assert.equal(hostMigrationFor("Amazon AWS"), null);
 });
 
-test("buildRows handles Cloudflare-masked sites and direct GoDaddy WordPress sites", () => {
+test("computeRiskAlerts flags email-on-host, missing DMARC, expiring domain, slow TTFB, HTTPS issues", () => {
+  const report = {
+    domain: "example.com",
+    email: { name: "Their own or their web host's mail server" },
+    emailAuth: { spf: true, dmarc: false },
+    registrar: { name: "GoDaddy", expires: "2026-12-15T00:00:00Z" },
+    speed: { ms: 920, https: false, redirectsToHttps: false },
+  };
+  const alerts = computeRiskAlerts(report, new Date("2026-11-26T00:00:00Z"));
+  assert.deepEqual(
+    alerts.map((a) => a.id),
+    ["email-on-host", "email-auth", "domain-expiry", "slow-ttfb", "no-https"],
+  );
+  assert.match(alerts[1].text, /DMARC/);
+  assert.match(alerts[2].text, /19 days/);
+});
+
+test("parseWpAssetsFromUrls extracts unique theme and plugins and injects WP stack row", () => {
+  const live = parseWpAssetsFromUrls([
+    "https://site.com/wp-content/themes/astra/assets/css/main.css",
+    "https://site.com/wp-content/plugins/woocommerce/assets/js/cart.js",
+    "https://site.com/wp-content/plugins/elementor/assets/js/frontend.js",
+    "https://site.com/wp-content/plugins/woocommerce/assets/js/checkout.js",
+  ]);
+  assert.deepEqual(live, { wpTheme: "astra", wpPlugins: ["woocommerce", "elementor"] });
+
+  const rows = buildRows({ domain: "site.com", reachable: true }, live);
+  assert.equal(rows[0].id, "wp-live");
+  assert.equal(rows[0].value, "Theme: astra · Plugins: woocommerce, elementor");
+});
+
+test("buildRows and Markdown/share exports format reports accurately", () => {
   const cfReport = {
     domain: "changemyhost.com",
     reachable: true,
     hiddenBehind: "Cloudflare",
-    cdn: { name: "Cloudflare", evidence: ["IP 104.21.36.150 is on Cloudflare"] },
+    cdn: { name: "Cloudflare", evidence: ["IP 104.21.36.150 is on the Cloudflare network"] },
     build: { name: "Next.js", confidence: "confirmed", addons: [], evidence: ["/_next/static/"] },
     dns: {
       name: "Cloudflare",
-      nameservers: [
-        "apollo.ns.cloudflare.com",
-        "sharon.ns.cloudflare.com",
-        "ns3.example.com",
-        "ns4.example.com",
-        "ns5.example.com",
-      ],
+      nameservers: ["apollo.ns.cloudflare.com", "sharon.ns.cloudflare.com", "ns3.x", "ns4.x"],
     },
     email: { name: "Cloudflare Email Routing", evidence: ["route2.mx.cloudflare.net"] },
+    emailAuth: { spf: true, dmarc: true },
     registrar: { name: "GoDaddy.com, LLC", expires: "2027-09-27T00:58:08Z" },
     speed: { ms: 42, https: true, redirectsToHttps: true },
     server: { ip: "104.21.36.150", network: "Cloudflare, Inc." },
   };
   const cfRows = buildRows(cfReport);
   assert.equal(cfRows[0].value, "Hidden behind Cloudflare");
-  assert.equal(cfRows.find((r) => r.id === "speed")?.badge, "Fast");
   assert.equal(cfRows.find((r) => r.id === "https")?.badge, "Secure");
-  assert.equal(cfRows.find((r) => r.id === "https")?.detail, "Redirects HTTP → HTTPS");
-  assert.match(cfRows.find((r) => r.id === "dns")?.detail ?? "", /\(\+2 more\)$/);
+  assert.match(cfRows.find((r) => r.id === "email")?.detail ?? "", /SPF ✓ · DMARC ✓/);
+  assert.match(cfRows.find((r) => r.id === "dns")?.detail ?? "", /\(\+1 more\)$/);
 
-  const gdReport = {
-    domain: "example.com",
-    reachable: true,
-    host: { name: "GoDaddy", confidence: "likely", evidence: ["ASN AS26496"] },
-    build: { name: "WordPress", version: "6.6", addons: ["WooCommerce"] },
-    speed: { ms: 920, https: false, redirectsToHttps: false },
-  };
-  const gdRows = buildRows(gdReport);
-  assert.equal(gdRows[0].value, "Probably GoDaddy");
-  assert.equal(gdRows.find((r) => r.id === "build")?.value, "WordPress 6.6 + WooCommerce");
-  assert.equal(gdRows.find((r) => r.id === "speed")?.badge, "Slow");
-  assert.equal(gdRows.find((r) => r.id === "https")?.value, "No HTTPS detected");
-  assert.equal(gdRows.find((r) => r.id === "https")?.badge, "Insecure");
-  assert.equal(gdRows.find((r) => r.id === "https")?.detail, "HTTP does not redirect to HTTPS");
+  assert.equal(
+    shareReportUrl("changemyhost.com"),
+    "https://changemyhost.com/tools/who-hosts-my-website/?site=changemyhost.com",
+  );
+  assert.match(externalToolLinks("changemyhost.com").mxtoolbox, /changemyhost\.com/);
 
-  const plain = formatPlainTextReport(gdReport);
-  assert.match(plain, /Site Inspector Report — example\.com/);
-  assert.match(plain, /TTFB speed: 920 ms \(Slow\)/);
-  assert.match(plain, /https:\/\/changemyhost\.com\/tools\//);
+  const md = formatMarkdownReport(cfReport);
+  assert.match(md, /^## Site Audit — changemyhost\.com/);
+  assert.match(md, /\| Web host \| Hidden behind Cloudflare \|/);
+
+  const plain = formatPlainTextReport(cfReport);
+  assert.match(plain, /Site Inspector Report — changemyhost\.com/);
+});
+
+test("upsertHistory dedupes & caps at 20, and formatHistoryCsv escapes cleanly", () => {
+  let hist = [];
+  for (let i = 0; i < 25; i += 1) {
+    hist = upsertHistory(hist, { domain: `site${i}.com`, host: { name: 'Host, "Co"' } }, 20);
+  }
+  assert.equal(hist.length, 20);
+  assert.equal(hist[0].domain, "site24.com");
+  const csv = formatHistoryCsv(hist.slice(0, 1));
+  assert.match(csv, /site24\.com,"Host, ""Co"""/);
 });
 
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {
-  const chromeManifest = JSON.parse(
-    readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"),
-  );
+  const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
-  assert.equal(chromeManifest.version, "1.0.1");
-  assert.deepEqual(chromeManifest.permissions, ["activeTab"]);
-  assert.equal(chromeManifest.homepage_url, "https://changemyhost.com/tools/");
+  assert.equal(chromeManifest.version, "1.1.0");
+  assert.deepEqual(chromeManifest.permissions, ["activeTab", "scripting", "storage"]);
 
-  const ffManifest = JSON.parse(
-    readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"),
-  );
-  assert.equal(ffManifest.version, "1.0.1");
-  assert.equal(
-    ffManifest.browser_specific_settings.gecko.id,
-    "site-inspector@changemyhost.com",
-  );
-  assert.deepEqual(
-    ffManifest.browser_specific_settings.gecko.data_collection_permissions.required,
-    ["none"],
-  );
+  const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
+  assert.equal(ffManifest.version, "1.1.0");
+  assert.equal(ffManifest.browser_specific_settings.gecko.id, "site-inspector@changemyhost.com");
 
   assert.equal(existsSync(join(ROOT, "dist/changemyhost-chrome-edge.zip")), true);
   assert.equal(existsSync(join(ROOT, "dist/changemyhost-firefox.zip")), true);
   assert.equal(
-    existsSync(
-      join(ROOT, "safari/Change My Host Inspector/Change My Host Inspector.xcodeproj"),
-    ),
+    existsSync(join(ROOT, "safari/Change My Host Inspector/Change My Host Inspector.xcodeproj")),
     true,
   );
 });

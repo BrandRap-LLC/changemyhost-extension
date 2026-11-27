@@ -2,10 +2,10 @@
   "manifest_version": 3,
   "name": "Change My Host — Site & Host Inspector",
   "short_name": "Change My Host",
-  "version": "1.0.1",
-  "description": "One-click check for any site's web host, CDN, DNS, email (MX), CMS tech stack, SSL, and live TTFB speed.",
+  "version": "1.1.0",
+  "description": "One-click check for any site's web host, CDN, DNS, email (MX/SPF/DMARC), WP plugins, SSL, and live TTFB speed.",
   "homepage_url": "https://changemyhost.com/tools/",
-  "permissions": ["activeTab"],
+  "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["https://changemyhost.com/*"],
   "action": {
     "default_title": "Inspect this site — Change My Host",

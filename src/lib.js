@@ -9,6 +9,9 @@ const HOST_MIGRATIONS = [
 const PRIVATE_HOST_RE =
   /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?)/i;
 
+const HOST_MAIL_RE =
+  /own or their web host|cpanel|godaddy|bluehost|hostgator|siteground|dreamhost|ionos|namecheap|hostinger/i;
+
 /**
  * Extracts a clean public hostname from a tab URL or user input.
  * Returns null for browser-internal pages, localhost, or private IPs.
@@ -58,6 +61,135 @@ export function hostMigrationFor(hostName) {
   };
 }
 
+/**
+ * Builds a shareable public lookup URL for the inspected domain.
+ */
+export function shareReportUrl(domain) {
+  return `https://changemyhost.com/tools/who-hosts-my-website/?site=${encodeURIComponent(
+    domain || "",
+  )}`;
+}
+
+/**
+ * External diagnostic links for deeper checks.
+ */
+export function externalToolLinks(domain) {
+  const safe = encodeURIComponent(domain || "");
+  return {
+    pagespeed: `https://pagespeed.web.dev/analysis?url=${encodeURIComponent(`https://${domain || ""}`)}`,
+    mxtoolbox: `https://mxtoolbox.com/SuperTool.aspx?action=mx%3a${safe}&run=toolpage`,
+  };
+}
+
+/**
+ * Extracts WordPress theme and unique plugin slugs from active-tab asset URLs.
+ */
+export function parseWpAssetsFromUrls(urls) {
+  if (!Array.isArray(urls)) return { wpTheme: null, wpPlugins: [] };
+  let wpTheme = null;
+  const plugins = new Set();
+
+  for (const raw of urls) {
+    if (typeof raw !== "string") continue;
+    if (!wpTheme) {
+      const tm = raw.match(/\/wp-content\/themes\/([a-z0-9_-]+)/i);
+      if (tm?.[1]) wpTheme = tm[1];
+    }
+    const pm = raw.match(/\/wp-content\/plugins\/([a-z0-9_-]+)/i);
+    if (pm?.[1] && plugins.size < 12) {
+      plugins.add(pm[1]);
+    }
+  }
+
+  return { wpTheme, wpPlugins: [...plugins] };
+}
+
+/**
+ * Computes actionable pre-migration risk alerts from a lookup report.
+ */
+export function computeRiskAlerts(report, now = new Date()) {
+  if (!report || typeof report !== "object") return [];
+  const alerts = [];
+  const emailName = report.email?.name || "";
+  const hasEmail = Boolean(emailName) && emailName !== "No email on this domain";
+
+  if (hasEmail && HOST_MAIL_RE.test(emailName)) {
+    alerts.push({
+      id: "email-on-host",
+      tone: "warn",
+      text: "Email lives on the web host — migrate or back up mail before canceling hosting.",
+    });
+  }
+
+  if (hasEmail && report.emailAuth) {
+    const { spf, dmarc } = report.emailAuth;
+    if (!spf && !dmarc) {
+      alerts.push({
+        id: "email-auth",
+        tone: "info",
+        text: "Missing SPF & DMARC — email deliverability risk.",
+      });
+    } else if (!dmarc) {
+      alerts.push({
+        id: "email-auth",
+        tone: "info",
+        text: "Missing DMARC record — email deliverability risk.",
+      });
+    } else if (!spf) {
+      alerts.push({
+        id: "email-auth",
+        tone: "info",
+        text: "Missing SPF record — email deliverability risk.",
+      });
+    }
+  }
+
+  if (report.registrar?.expires) {
+    const exp = new Date(report.registrar.expires);
+    if (!Number.isNaN(exp.getTime())) {
+      const days = Math.ceil((exp.getTime() - now.getTime()) / 86_400_000);
+      if (days <= 0) {
+        alerts.push({
+          id: "domain-expiry",
+          tone: "warn",
+          text: "Domain registration expired — renew at registrar before moving DNS.",
+        });
+      } else if (days <= 60) {
+        alerts.push({
+          id: "domain-expiry",
+          tone: "warn",
+          text: `Domain expires in ${days} day${days === 1 ? "" : "s"} — renew before migration.`,
+        });
+      }
+    }
+  }
+
+  if (report.speed) {
+    if (report.speed.ms > 600) {
+      alerts.push({
+        id: "slow-ttfb",
+        tone: "warn",
+        text: `Slow TTFB (${report.speed.ms.toLocaleString()} ms) — likely shared hosting throttling.`,
+      });
+    }
+    if (report.speed.https === false) {
+      alerts.push({
+        id: "no-https",
+        tone: "warn",
+        text: "Site has no valid HTTPS.",
+      });
+    } else if (report.speed.redirectsToHttps === false) {
+      alerts.push({
+        id: "no-https-redirect",
+        tone: "warn",
+        text: "HTTP does not redirect to HTTPS.",
+      });
+    }
+  }
+
+  return alerts;
+}
+
 function formatDate(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -75,7 +207,7 @@ function maybeName(finding) {
 /**
  * Formats a /api/lookup JSON response into ordered popup display rows.
  */
-export function buildRows(report) {
+export function buildRows(report, liveTabInfo = null) {
   if (!report || typeof report !== "object") return [];
   const rows = [];
 
@@ -110,6 +242,23 @@ export function buildRows(report) {
     });
   }
 
+  if (liveTabInfo && (liveTabInfo.wpTheme || liveTabInfo.wpPlugins?.length)) {
+    const parts = [];
+    if (liveTabInfo.wpTheme) parts.push(`Theme: ${liveTabInfo.wpTheme}`);
+    if (liveTabInfo.wpPlugins?.length) {
+      const shown = liveTabInfo.wpPlugins.slice(0, 6);
+      const extra = liveTabInfo.wpPlugins.length - shown.length;
+      const list = extra > 0 ? `${shown.join(", ")} (+${extra} more)` : shown.join(", ");
+      parts.push(`Plugins: ${list}`);
+    }
+    rows.push({
+      id: "wp-live",
+      label: "WP stack",
+      value: parts.join(" · "),
+      detail: "Detected from live tab assets",
+    });
+  }
+
   if (report.cdn && report.cdn.name !== report.host?.name) {
     rows.push({
       id: "cdn",
@@ -134,11 +283,18 @@ export function buildRows(report) {
   }
 
   if (report.email) {
+    const detailParts = [];
+    if (report.email.evidence?.length) detailParts.push(report.email.evidence.join(" · "));
+    if (report.emailAuth && report.email.name !== "No email on this domain") {
+      detailParts.push(
+        `SPF ${report.emailAuth.spf ? "✓" : "✗"} · DMARC ${report.emailAuth.dmarc ? "✓" : "✗"}`,
+      );
+    }
     rows.push({
       id: "email",
       label: "Email (MX)",
       value: maybeName(report.email),
-      detail: report.email.evidence?.join(" · ") || "",
+      detail: detailParts.join(" · "),
     });
   }
 
@@ -206,14 +362,108 @@ export function buildRows(report) {
 /**
  * Formats a /api/lookup JSON response into clean plain text for clipboard copy.
  */
-export function formatPlainTextReport(report) {
+export function formatPlainTextReport(report, liveTabInfo = null) {
   if (!report?.domain) return "";
   const lines = [`Site Inspector Report — ${report.domain}`];
-  for (const row of buildRows(report)) {
+  for (const row of buildRows(report, liveTabInfo)) {
     const suffix = row.badge ? ` (${row.badge})` : "";
     lines.push(`${row.label}: ${row.value}${suffix}`);
   }
+  const alerts = computeRiskAlerts(report);
+  if (alerts.length) {
+    lines.push("");
+    lines.push("Pre-migration checks:");
+    for (const a of alerts) lines.push(`- ${a.text}`);
+  }
   lines.push("");
-  lines.push("Checked via Change My Host — https://changemyhost.com/tools/");
+  lines.push(`Shareable report: ${shareReportUrl(report.domain)}`);
   return lines.join("\n");
+}
+
+/**
+ * Formats a lookup report as Markdown for agency client emails / docs.
+ */
+export function formatMarkdownReport(report, liveTabInfo = null) {
+  if (!report?.domain) return "";
+  const lines = [
+    `## Site Audit — ${report.domain}`,
+    "",
+    "| Check | Result | Notes |",
+    "| --- | --- | --- |",
+  ];
+  for (const row of buildRows(report, liveTabInfo)) {
+    const val = row.badge ? `${row.value} (${row.badge})` : row.value;
+    const note = (row.detail || "").replace(/\|/g, "\\|");
+    lines.push(`| ${row.label} | ${val.replace(/\|/g, "\\|")} | ${note} |`);
+  }
+  const alerts = computeRiskAlerts(report);
+  if (alerts.length) {
+    lines.push("", "### Pre-migration flags");
+    for (const a of alerts) lines.push(`- ${a.text}`);
+  }
+  lines.push("", `[View live report](${shareReportUrl(report.domain)})`);
+  return lines.join("\n");
+}
+
+/**
+ * Updates bounded inspection history (deduped by domain, newest first).
+ */
+export function upsertHistory(history, report, max = 20) {
+  if (!report?.domain) return Array.isArray(history) ? history : [];
+  const entry = {
+    domain: report.domain,
+    host: report.host?.name || (report.hiddenBehind ? `Behind ${report.hiddenBehind}` : ""),
+    builtWith: report.build?.name || "",
+    cdn: report.cdn?.name || "",
+    dns: report.dns?.name || "",
+    email: report.email?.name || "",
+    ttfbMs: report.speed?.ms ?? "",
+    https: report.speed ? (report.speed.https ? "yes" : "no") : "",
+    checkedAt: new Date().toISOString(),
+  };
+  const next = [
+    entry,
+    ...(Array.isArray(history) ? history : []).filter(
+      (item) => item?.domain?.toLowerCase() !== report.domain.toLowerCase(),
+    ),
+  ];
+  return next.slice(0, max);
+}
+
+function csvCell(v) {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/**
+ * Formats inspection history as RFC 4180 CSV.
+ */
+export function formatHistoryCsv(history) {
+  const header = [
+    "domain",
+    "host",
+    "built_with",
+    "cdn",
+    "dns",
+    "email",
+    "ttfb_ms",
+    "https",
+    "checked_at",
+  ].join(",");
+  const rows = (Array.isArray(history) ? history : []).map((item) =>
+    [
+      item.domain,
+      item.host,
+      item.builtWith,
+      item.cdn,
+      item.dns,
+      item.email,
+      item.ttfbMs,
+      item.https,
+      item.checkedAt,
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return [header, ...rows].join("\n");
 }

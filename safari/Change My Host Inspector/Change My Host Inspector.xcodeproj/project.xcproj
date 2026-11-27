@@ -77,15 +77,15 @@
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/Change My Host Inspector.app", "id": "B9E7B40C30B907160060BB03", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/Change My Host Inspector Extension.appex", "id": "B9E7B42730B907170060BB03", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Change My Host Inspector/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/Change My Host Inspector.app", "id": "B9FC4DE530B90E77006DB0EE", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/Change My Host Inspector Extension.appex", "id": "B9FC4E0030B90E78006DB0EE", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Change My Host Inspector/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
   "targets": [
     {
       "name": "Change My Host Inspector",
-      "id": "B9E7B40B30B907160060BB03",
+      "id": "B9FC4DE430B90E77006DB0EE",
       "product": "Products/Change My Host Inspector.app",
       "product-type": "application",
       "dependencies": [
@@ -122,7 +122,7 @@
           "$(inherited)",
           "@executable_path/../Frameworks",
         ],
-        "MARKETING_VERSION": "1.0.1",
+        "MARKETING_VERSION": "1.1.0",
         "OTHER_LDFLAGS": [
           "-framework",
           "SafariServices",
@@ -141,7 +141,7 @@
       },
     }, {
       "name": "Change My Host Inspector Extension",
-      "id": "B9E7B42630B907170060BB03",
+      "id": "B9FC4DFF30B90E78006DB0EE",
       "product": "Products/Change My Host Inspector Extension.appex",
       "product-type": "app-extension",
       "build-phases": [
@@ -165,7 +165,7 @@
           "@executable_path/../../../../Frameworks",
         ],
         "MACOSX_DEPLOYMENT_TARGET": "12.0",
-        "MARKETING_VERSION": "1.0.1",
+        "MARKETING_VERSION": "1.1.0",
         "OTHER_LDFLAGS": [
           "-framework",
           "SafariServices",
