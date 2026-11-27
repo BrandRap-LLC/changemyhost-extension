@@ -106,7 +106,7 @@ test("computeSiteGrade scores A, C, and F accurately and tailors CTA copy", () =
 
   const gradeC = computeSiteGrade({
     domain: "medium.com",
-    speed: { ms: 900, https: true, redirectsToHttps: false },
+    speed: { ms: 1100, https: true, redirectsToHttps: false },
     email: { name: "Google Workspace" },
     emailAuth: { spf: true, dmarc: false },
     security: {
@@ -123,6 +123,33 @@ test("computeSiteGrade scores A, C, and F accurately and tailors CTA copy", () =
   });
   assert.equal(gradeC.grade, "C");
   assert.match(gradeCtaCopy(gradeC, "medium.com"), /^Grade C — Speed up & harden/);
+
+  const shopify = computeSiteGrade({
+    domain: "shopify.com",
+    speed: { ms: 199, https: true, redirectsToHttps: true },
+    email: { name: "Google Workspace" },
+    emailAuth: { spf: true, dmarc: true },
+    security: {
+      redirects: [],
+      headers: { hsts: true, csp: false, xFrameOptions: false, xContentTypeOptions: true, referrerPolicy: false, permissionsPolicy: false },
+    },
+  });
+  assert.equal(shopify.grade, "A");
+  assert.equal(shopify.score, 95);
+
+  const wpOrg = computeSiteGrade({
+    domain: "wordpress.org",
+    speed: { ms: 520, https: true, redirectsToHttps: true },
+    email: { name: "Their own or their web host's mail server" },
+    emailAuth: { spf: true, dmarc: true },
+    security: {
+      redirects: [],
+      headers: { hsts: true, csp: false, xFrameOptions: true, xContentTypeOptions: false, referrerPolicy: false, permissionsPolicy: false },
+      wpExposed: { xmlrpc: true, usersApi: true },
+    },
+  });
+  assert.equal(wpOrg.grade, "B");
+  assert.equal(wpOrg.score, 87);
 
   const gradeF = computeSiteGrade(
     {

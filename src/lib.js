@@ -17,8 +17,9 @@ const HOST_MIGRATIONS = [
 const PRIVATE_HOST_RE =
   /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?)/i;
 
-const HOST_MAIL_RE =
-  /own or their web host|cpanel|godaddy|bluehost|hostgator|siteground|dreamhost|ionos|namecheap|hostinger/i;
+const SHARED_HOST_MAIL_RE = /cpanel|godaddy|bluehost|hostgator|siteground|dreamhost|ionos|namecheap|hostinger/i;
+const OWN_HOST_MAIL_RE = /own or their web host/i;
+const HOST_MAIL_RE = /own or their web host|cpanel|godaddy|bluehost|hostgator|siteground|dreamhost|ionos|namecheap|hostinger/i;
 
 /**
  * Extracts a clean public hostname from a tab URL or user input.
@@ -132,56 +133,59 @@ export function computeSiteGrade(report, liveTabInfo = null, now = new Date()) {
 
   if (report.speed?.https === false) {
     score -= 35;
-    reasons.push("No HTTPS");
+    reasons.push("No HTTPS (-35)");
   } else if (report.speed?.https === true && report.speed?.redirectsToHttps === false) {
-    score -= 10;
-    reasons.push("HTTP doesn't redirect to HTTPS");
+    score -= 12;
+    reasons.push("HTTP doesn't redirect to HTTPS (-12)");
   }
 
   if (typeof report.speed?.ms === "number") {
-    if (report.speed.ms > 800) {
+    if (report.speed.ms > 1000) {
       score -= 20;
-      reasons.push("Slow server TTFB");
-    } else if (report.speed.ms > 450) {
-      score -= 10;
-      reasons.push("Moderate server TTFB");
+      reasons.push("Slow server TTFB (-20)");
+    } else if (report.speed.ms > 600) {
+      score -= 8;
+      reasons.push("Moderate server TTFB (-8)");
     }
   }
 
   const hdrs = report.security?.headers;
   if (hdrs) {
     if (!hdrs.hsts) {
-      score -= 8;
-      reasons.push("Missing HSTS header");
+      score -= 6;
+      reasons.push("Missing HSTS header (-6)");
     }
     if (!hdrs.csp) {
-      score -= 5;
-      reasons.push("Missing CSP header");
+      score -= 3;
+      reasons.push("Missing CSP header (-3)");
     }
-    if (!hdrs.xFrameOptions) {
-      score -= 4;
-      reasons.push("Missing X-Frame-Options");
+    if (!hdrs.xFrameOptions && !hdrs.csp) {
+      score -= 2;
+      reasons.push("Missing X-Frame-Options (-2)");
     }
     if (!hdrs.xContentTypeOptions) {
-      score -= 4;
-      reasons.push("Missing X-Content-Type-Options");
+      score -= 3;
+      reasons.push("Missing X-Content-Type-Options (-3)");
     }
   }
 
   const emailName = report.email?.name || "";
   const hasEmail = Boolean(emailName) && emailName !== "No email on this domain";
   if (hasEmail) {
-    if (HOST_MAIL_RE.test(emailName)) {
-      score -= 8;
-      reasons.push("Email hosted on web server");
+    const sharedMail = SHARED_HOST_MAIL_RE.test(emailName);
+    const unauthOwnMail =
+      OWN_HOST_MAIL_RE.test(emailName) && (report.emailAuth?.spf === false || report.emailAuth?.dmarc === false);
+    if (sharedMail || unauthOwnMail) {
+      score -= 6;
+      reasons.push("Email hosted on web server (-6)");
     }
     if (report.emailAuth?.dmarc === false) {
       score -= 8;
-      reasons.push("Missing DMARC");
+      reasons.push("Missing DMARC (-8)");
     }
     if (report.emailAuth?.spf === false) {
       score -= 7;
-      reasons.push("Missing SPF");
+      reasons.push("Missing SPF (-7)");
     }
   }
 
@@ -191,18 +195,18 @@ export function computeSiteGrade(report, liveTabInfo = null, now = new Date()) {
       const days = Math.ceil((exp.getTime() - now.getTime()) / 86_400_000);
       if (days <= 30) {
         score -= 10;
-        reasons.push("Domain expires soon");
+        reasons.push("Domain expires soon (-10)");
       }
     }
   }
 
   if (report.security?.wpExposed?.usersApi) {
-    score -= 10;
-    reasons.push("WordPress users API exposed");
+    score -= 4;
+    reasons.push("WordPress users API exposed (-4)");
   }
   if (report.security?.wpExposed?.xmlrpc) {
-    score -= 5;
-    reasons.push("WordPress xmlrpc.php open");
+    score -= 3;
+    reasons.push("WordPress xmlrpc.php open (-3)");
   }
   if ((liveTabInfo?.mixedContentCount ?? 0) > 0) {
     score -= 10;
