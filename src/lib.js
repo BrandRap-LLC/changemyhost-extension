@@ -84,6 +84,7 @@ export function shareReportUrl(domain) {
 export function externalToolLinks(domain) {
   const safe = encodeURIComponent(domain || "");
   return {
+    compare: `https://changemyhost.com/tools/compare-sites/?a=${safe}`,
     pagespeed: `https://pagespeed.web.dev/analysis?url=${encodeURIComponent(`https://${domain || ""}`)}`,
     mxtoolbox: `https://mxtoolbox.com/SuperTool.aspx?action=mx%3a${safe}&run=toolpage`,
   };

@@ -53,6 +53,7 @@ const dnsWebLink = document.getElementById("dns-web-link");
 const copyBtn = document.getElementById("copy-btn");
 const copyMdBtn = document.getElementById("copy-md-btn");
 const shareBtn = document.getElementById("share-btn");
+const compareLink = document.getElementById("compare-link");
 const pagespeedLink = document.getElementById("pagespeed-link");
 const mxtoolboxLink = document.getElementById("mxtoolbox-link");
 const quoteCta = document.getElementById("quote-cta");
@@ -447,6 +448,7 @@ function renderReport(report, liveTabInfo = null) {
   renderSecurityTab(report, liveTabInfo);
 
   const extLinks = externalToolLinks(report.domain);
+  compareLink.href = extLinks.compare;
   pagespeedLink.href = extLinks.pagespeed;
   mxtoolboxLink.href = extLinks.mxtoolbox;
 

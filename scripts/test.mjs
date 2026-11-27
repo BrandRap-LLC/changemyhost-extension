@@ -218,6 +218,10 @@ test("buildRows and Markdown/share exports format reports accurately", () => {
     shareReportUrl("changemyhost.com"),
     "https://changemyhost.com/tools/who-hosts-my-website/?site=changemyhost.com",
   );
+  assert.equal(
+    externalToolLinks("changemyhost.com").compare,
+    "https://changemyhost.com/tools/compare-sites/?a=changemyhost.com",
+  );
   assert.match(externalToolLinks("changemyhost.com").mxtoolbox, /changemyhost\.com/);
 
   const md = formatMarkdownReport(cfReport);
