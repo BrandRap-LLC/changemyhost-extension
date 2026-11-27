@@ -16,7 +16,7 @@
       >
         change<span class="brand-accent">my</span>host
       </a>
-      <span class="pill">Site Inspector</span>
+      <span class="pill">Site Inspector v1.2</span>
     </header>
 
     <main class="container">
@@ -51,9 +51,12 @@
 
       <section id="report-section" class="report-section hidden" aria-live="polite">
         <div class="report-head">
-          <div>
+          <div class="domain-title-wrap">
             <p class="report-eyebrow">Live domain check</p>
-            <h1 id="report-domain" class="report-domain"></h1>
+            <div class="domain-grade-row">
+              <h1 id="report-domain" class="report-domain"></h1>
+              <span id="grade-pill" class="grade-pill hidden"></span>
+            </div>
           </div>
           <div class="report-tools">
             <button id="copy-btn" type="button" class="copy-btn">Copy</button>
@@ -62,21 +65,111 @@
           </div>
         </div>
 
-        <ul id="risk-alerts" class="risk-alerts hidden"></ul>
+        <div class="tab-bar" role="tablist" aria-label="Inspector sections">
+          <button
+            id="tab-overview"
+            type="button"
+            class="tab-btn is-active"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-overview"
+            data-tab="overview"
+          >
+            Overview
+          </button>
+          <button
+            id="tab-security"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-security"
+            data-tab="security"
+          >
+            Security
+          </button>
+          <button
+            id="tab-dns"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-dns"
+            data-tab="dns"
+          >
+            DNS
+          </button>
+        </div>
 
-        <p id="unreachable-note" class="note hidden">
-          Site did not respond over HTTP; showing public DNS &amp; domain records.
-        </p>
+        <div id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+          <ul id="risk-alerts" class="risk-alerts hidden"></ul>
 
-        <dl id="report-rows" class="rows"></dl>
+          <p id="unreachable-note" class="note hidden">
+            Site did not respond over HTTP; showing public DNS &amp; domain records.
+          </p>
 
-        <div class="quick-links">
-          <a id="pagespeed-link" href="https://pagespeed.web.dev/" target="_blank" rel="noopener noreferrer">
-            PageSpeed ↗
-          </a>
-          <a id="mxtoolbox-link" href="https://mxtoolbox.com/" target="_blank" rel="noopener noreferrer">
-            MXToolbox ↗
-          </a>
+          <dl id="report-rows" class="rows"></dl>
+
+          <div class="quick-links">
+            <a id="pagespeed-link" href="https://pagespeed.web.dev/" target="_blank" rel="noopener noreferrer">
+              PageSpeed ↗
+            </a>
+            <a id="mxtoolbox-link" href="https://mxtoolbox.com/" target="_blank" rel="noopener noreferrer">
+              MXToolbox ↗
+            </a>
+          </div>
+        </div>
+
+        <div id="panel-security" class="hidden" role="tabpanel" aria-labelledby="tab-security">
+          <div class="sec-card">
+            <h2 class="sec-title">HTTP redirect chain</h2>
+            <ul id="redirect-list" class="sec-list"></ul>
+          </div>
+
+          <div class="sec-card">
+            <h2 class="sec-title">Security headers</h2>
+            <div id="header-chips" class="header-chips"></div>
+          </div>
+
+          <div id="exposure-card" class="sec-card hidden">
+            <h2 class="sec-title">WordPress &amp; page checks</h2>
+            <ul id="exposure-list" class="sec-list"></ul>
+          </div>
+        </div>
+
+        <div id="panel-dns" class="hidden" role="tabpanel" aria-labelledby="tab-dns">
+          <div class="dns-toolbar">
+            <div id="dns-type-group" class="dns-types" role="group" aria-label="DNS record type">
+              <button type="button" class="dns-type-btn is-active" data-type="A">A</button>
+              <button type="button" class="dns-type-btn" data-type="MX">MX</button>
+              <button type="button" class="dns-type-btn" data-type="NS">NS</button>
+              <button type="button" class="dns-type-btn" data-type="TXT">TXT</button>
+              <button type="button" class="dns-type-btn" data-type="CNAME">CNAME</button>
+              <button type="button" class="dns-type-btn" data-type="AAAA">AAAA</button>
+            </div>
+            <button id="dns-refresh-btn" type="button" class="mini-btn">Refresh</button>
+          </div>
+
+          <div id="dns-status-banner" class="dns-banner hidden"></div>
+
+          <div id="dns-skeleton" class="skeleton-box hidden" aria-hidden="true">
+            <div class="skeleton-line w-70"></div>
+            <div class="skeleton-line w-90"></div>
+            <div class="skeleton-line w-85"></div>
+          </div>
+
+          <ul id="dns-resolver-list" class="dns-list"></ul>
+
+          <div class="quick-links">
+            <a
+              id="dns-web-link"
+              href="https://changemyhost.com/tools/dns-propagation-checker/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open full web checker ↗
+            </a>
+          </div>
         </div>
 
         <div class="actions">
@@ -113,7 +206,7 @@
 
     <footer class="footer">
       <a href="https://changemyhost.com/tools/" target="_blank" rel="noopener noreferrer">
-        All 8 tools
+        All 9 tools
       </a>
       <span>·</span>
       <a

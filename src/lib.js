@@ -4,6 +4,14 @@ const HOST_MIGRATIONS = [
   { slug: "hostgator", name: "HostGator", match: ["hostgator"] },
   { slug: "siteground", name: "SiteGround", match: ["siteground"] },
   { slug: "wp-engine", name: "WP Engine", match: ["wp engine", "wpengine"] },
+  { slug: "dreamhost", name: "DreamHost", match: ["dreamhost"] },
+  { slug: "hostinger", name: "Hostinger", match: ["hostinger"] },
+  { slug: "ionos", name: "IONOS", match: ["ionos", "1&1"] },
+  { slug: "namecheap", name: "Namecheap", match: ["namecheap"] },
+  { slug: "flywheel", name: "Flywheel", match: ["flywheel"] },
+  { slug: "a2-hosting", name: "A2 Hosting", match: ["a2 hosting", "a2hosting"] },
+  { slug: "inmotion", name: "InMotion Hosting", match: ["inmotion"] },
+  { slug: "network-solutions", name: "Network Solutions", match: ["network solutions", "networksolutions"] },
 ];
 
 const PRIVATE_HOST_RE =
@@ -82,26 +90,207 @@ export function externalToolLinks(domain) {
 }
 
 /**
- * Extracts WordPress theme and unique plugin slugs from active-tab asset URLs.
+ * Extracts WordPress theme, unique plugin slugs, and mixed-content count from live-tab asset URLs.
  */
-export function parseWpAssetsFromUrls(urls) {
-  if (!Array.isArray(urls)) return { wpTheme: null, wpPlugins: [] };
+export function parseWpAssetsFromUrls(urls, pageProtocol = "") {
+  if (!Array.isArray(urls)) return { wpTheme: null, wpPlugins: [], mixedContentCount: 0 };
   let wpTheme = null;
   const plugins = new Set();
+  const isHttpsPage = pageProtocol === "https:";
+  let mixedContentCount = 0;
 
   for (const raw of urls) {
     if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (isHttpsPage && /^http:\/\//i.test(trimmed)) {
+      mixedContentCount += 1;
+    }
     if (!wpTheme) {
-      const tm = raw.match(/\/wp-content\/themes\/([a-z0-9_-]+)/i);
+      const tm = trimmed.match(/\/wp-content\/themes\/([a-z0-9_-]+)/i);
       if (tm?.[1]) wpTheme = tm[1];
     }
-    const pm = raw.match(/\/wp-content\/plugins\/([a-z0-9_-]+)/i);
+    const pm = trimmed.match(/\/wp-content\/plugins\/([a-z0-9_-]+)/i);
     if (pm?.[1] && plugins.size < 12) {
       plugins.add(pm[1]);
     }
   }
 
-  return { wpTheme, wpPlugins: [...plugins] };
+  return { wpTheme, wpPlugins: [...plugins], mixedContentCount };
+}
+
+/**
+ * Computes transparent A–F site health grade and weighted deductions.
+ */
+export function computeSiteGrade(report, liveTabInfo = null, now = new Date()) {
+  if (!report || typeof report !== "object") {
+    return { grade: "B", score: 80, color: "#2563eb", label: "Good", reasons: [] };
+  }
+
+  let score = 100;
+  const reasons = [];
+
+  if (report.speed?.https === false) {
+    score -= 35;
+    reasons.push("No HTTPS");
+  } else if (report.speed?.https === true && report.speed?.redirectsToHttps === false) {
+    score -= 10;
+    reasons.push("HTTP doesn't redirect to HTTPS");
+  }
+
+  if (typeof report.speed?.ms === "number") {
+    if (report.speed.ms > 800) {
+      score -= 20;
+      reasons.push("Slow server TTFB");
+    } else if (report.speed.ms > 450) {
+      score -= 10;
+      reasons.push("Moderate server TTFB");
+    }
+  }
+
+  const hdrs = report.security?.headers;
+  if (hdrs) {
+    if (!hdrs.hsts) {
+      score -= 8;
+      reasons.push("Missing HSTS header");
+    }
+    if (!hdrs.csp) {
+      score -= 5;
+      reasons.push("Missing CSP header");
+    }
+    if (!hdrs.xFrameOptions) {
+      score -= 4;
+      reasons.push("Missing X-Frame-Options");
+    }
+    if (!hdrs.xContentTypeOptions) {
+      score -= 4;
+      reasons.push("Missing X-Content-Type-Options");
+    }
+  }
+
+  const emailName = report.email?.name || "";
+  const hasEmail = Boolean(emailName) && emailName !== "No email on this domain";
+  if (hasEmail) {
+    if (HOST_MAIL_RE.test(emailName)) {
+      score -= 8;
+      reasons.push("Email hosted on web server");
+    }
+    if (report.emailAuth?.dmarc === false) {
+      score -= 8;
+      reasons.push("Missing DMARC");
+    }
+    if (report.emailAuth?.spf === false) {
+      score -= 7;
+      reasons.push("Missing SPF");
+    }
+  }
+
+  if (report.registrar?.expires) {
+    const exp = new Date(report.registrar.expires);
+    if (!Number.isNaN(exp.getTime())) {
+      const days = Math.ceil((exp.getTime() - now.getTime()) / 86_400_000);
+      if (days <= 30) {
+        score -= 10;
+        reasons.push("Domain expires soon");
+      }
+    }
+  }
+
+  if (report.security?.wpExposed?.usersApi) {
+    score -= 10;
+    reasons.push("WordPress users API exposed");
+  }
+  if (report.security?.wpExposed?.xmlrpc) {
+    score -= 5;
+    reasons.push("WordPress xmlrpc.php open");
+  }
+  if ((liveTabInfo?.mixedContentCount ?? 0) > 0) {
+    score -= 10;
+    reasons.push("Mixed HTTP/HTTPS content");
+  }
+
+  score = Math.max(0, Math.min(100, score));
+
+  if (score >= 90) return { grade: "A", score, color: "#059669", label: "Strong", reasons };
+  if (score >= 75) return { grade: "B", score, color: "#2563eb", label: "Good", reasons };
+  if (score >= 60) return { grade: "C", score, color: "#d97706", label: "Needs work", reasons };
+  if (score >= 45) return { grade: "D", score, color: "#ea580c", label: "At risk", reasons };
+  return { grade: "F", score, color: "#dc2626", label: "Critical", reasons };
+}
+
+/**
+ * Tailors primary extension CTA label to the site's A–F grade.
+ */
+export function gradeCtaCopy(gradeInfo, domain) {
+  const safeDomain = domain || "this site";
+  const grade = gradeInfo?.grade;
+  if (grade === "D" || grade === "F") {
+    return `Grade ${grade} — Move ${safeDomain} to faster hosting`;
+  }
+  if (grade === "C") {
+    return `Grade C — Speed up & harden ${safeDomain}`;
+  }
+  return `Get a free moving plan for ${safeDomain}`;
+}
+
+/**
+ * Normalizes security headers, redirect hops, and WP/mixed-content exposures for the Security tab.
+ */
+export function buildSecurityChecks(report, liveTabInfo = null) {
+  const hdrs = report?.security?.headers || {};
+  const hasHeaders = Boolean(report?.security?.headers);
+  const headerDefs = [
+    ["hsts", "HSTS"],
+    ["csp", "CSP"],
+    ["xFrameOptions", "X-Frame-Options"],
+    ["xContentTypeOptions", "nosniff"],
+    ["referrerPolicy", "Referrer-Policy"],
+    ["permissionsPolicy", "Permissions-Policy"],
+  ];
+
+  const headers = hasHeaders
+    ? headerDefs.map(([key, label]) => ({
+        key,
+        label,
+        ok: Boolean(hdrs[key]),
+      }))
+    : [];
+
+  const exposures = [];
+  if (report?.security?.wpExposed) {
+    exposures.push({
+      id: "wp-xmlrpc",
+      label: "WordPress xmlrpc.php",
+      ok: !report.security.wpExposed.xmlrpc,
+      detail: report.security.wpExposed.xmlrpc
+        ? "Open (brute-force target)"
+        : "Blocked or disabled",
+    });
+    exposures.push({
+      id: "wp-users",
+      label: "WP Users REST API",
+      ok: !report.security.wpExposed.usersApi,
+      detail: report.security.wpExposed.usersApi
+        ? "Exposes usernames publicly"
+        : "Protected",
+    });
+  }
+  if (liveTabInfo && typeof liveTabInfo.mixedContentCount === "number") {
+    exposures.push({
+      id: "mixed-content",
+      label: "HTTPS page assets",
+      ok: liveTabInfo.mixedContentCount === 0,
+      detail:
+        liveTabInfo.mixedContentCount > 0
+          ? `${liveTabInfo.mixedContentCount} insecure http:// asset${liveTabInfo.mixedContentCount === 1 ? "" : "s"}`
+          : "All scanned assets load safely",
+    });
+  }
+
+  return {
+    redirects: Array.isArray(report?.security?.redirects) ? report.security.redirects : [],
+    headers,
+    exposures,
+  };
 }
 
 /**
@@ -364,10 +553,19 @@ export function buildRows(report, liveTabInfo = null) {
  */
 export function formatPlainTextReport(report, liveTabInfo = null) {
   if (!report?.domain) return "";
-  const lines = [`Site Inspector Report — ${report.domain}`];
+  const grade = computeSiteGrade(report, liveTabInfo);
+  const lines = [
+    `Site Inspector Report — ${report.domain}`,
+    `Grade: ${grade.grade} (${grade.score}/100 · ${grade.label})`,
+  ];
   for (const row of buildRows(report, liveTabInfo)) {
     const suffix = row.badge ? ` (${row.badge})` : "";
     lines.push(`${row.label}: ${row.value}${suffix}`);
+  }
+  const sec = buildSecurityChecks(report, liveTabInfo);
+  if (sec.headers.length) {
+    const passed = sec.headers.filter((h) => h.ok).length;
+    lines.push(`Security headers: ${passed}/${sec.headers.length} enabled`);
   }
   const alerts = computeRiskAlerts(report);
   if (alerts.length) {
@@ -385,8 +583,9 @@ export function formatPlainTextReport(report, liveTabInfo = null) {
  */
 export function formatMarkdownReport(report, liveTabInfo = null) {
   if (!report?.domain) return "";
+  const grade = computeSiteGrade(report, liveTabInfo);
   const lines = [
-    `## Site Audit — ${report.domain}`,
+    `## Site Audit — ${report.domain} (Grade ${grade.grade} · ${grade.score}/100)`,
     "",
     "| Check | Result | Notes |",
     "| --- | --- | --- |",
@@ -395,6 +594,11 @@ export function formatMarkdownReport(report, liveTabInfo = null) {
     const val = row.badge ? `${row.value} (${row.badge})` : row.value;
     const note = (row.detail || "").replace(/\|/g, "\\|");
     lines.push(`| ${row.label} | ${val.replace(/\|/g, "\\|")} | ${note} |`);
+  }
+  const sec = buildSecurityChecks(report, liveTabInfo);
+  if (sec.headers.length) {
+    const summary = sec.headers.map((h) => `${h.label} ${h.ok ? "✓" : "✗"}`).join(" · ");
+    lines.push(`| Security headers | ${sec.headers.filter((h) => h.ok).length}/${sec.headers.length} | ${summary} |`);
   }
   const alerts = computeRiskAlerts(report);
   if (alerts.length) {

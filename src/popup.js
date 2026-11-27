@@ -1,11 +1,14 @@
 import {
   buildRows,
+  buildSecurityChecks,
   computeRiskAlerts,
+  computeSiteGrade,
   externalToolLinks,
   extractHostname,
   formatHistoryCsv,
   formatMarkdownReport,
   formatPlainTextReport,
+  gradeCtaCopy,
   hostMigrationFor,
   parseWpAssetsFromUrls,
   shareReportUrl,
@@ -14,6 +17,7 @@ import {
 
 const extApi = globalThis.browser ?? globalThis.chrome;
 const API_BASE = "https://changemyhost.com/api/lookup";
+const DNS_PROP_API = "https://changemyhost.com/api/dns-propagation";
 const HISTORY_KEY = "cmh_recent_reports";
 
 const form = document.getElementById("lookup-form");
@@ -26,9 +30,26 @@ const errorText = document.getElementById("error-text");
 const retryBtn = document.getElementById("retry-btn");
 const reportSection = document.getElementById("report-section");
 const reportDomain = document.getElementById("report-domain");
+const gradePill = document.getElementById("grade-pill");
+const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
+const panels = {
+  overview: document.getElementById("panel-overview"),
+  security: document.getElementById("panel-security"),
+  dns: document.getElementById("panel-dns"),
+};
 const riskAlerts = document.getElementById("risk-alerts");
 const unreachableNote = document.getElementById("unreachable-note");
 const reportRows = document.getElementById("report-rows");
+const redirectList = document.getElementById("redirect-list");
+const headerChips = document.getElementById("header-chips");
+const exposureCard = document.getElementById("exposure-card");
+const exposureList = document.getElementById("exposure-list");
+const dnsTypeButtons = Array.from(document.querySelectorAll(".dns-type-btn"));
+const dnsRefreshBtn = document.getElementById("dns-refresh-btn");
+const dnsStatusBanner = document.getElementById("dns-status-banner");
+const dnsSkeleton = document.getElementById("dns-skeleton");
+const dnsResolverList = document.getElementById("dns-resolver-list");
+const dnsWebLink = document.getElementById("dns-web-link");
 const copyBtn = document.getElementById("copy-btn");
 const copyMdBtn = document.getElementById("copy-md-btn");
 const shareBtn = document.getElementById("share-btn");
@@ -45,10 +66,20 @@ const clearHistoryBtn = document.getElementById("clear-history-btn");
 let currentReport = null;
 let currentLiveTabInfo = null;
 let activeController = null;
+let dnsController = null;
 let requestSeq = 0;
+let dnsSeq = 0;
 let lastQuery = "";
 let historyCache = [];
 let activeTabHost = "";
+let activeTabId = null;
+let activeTabName = "overview";
+let currentDnsType = "A";
+let dnsLoadedForKey = "";
+
+function clearNode(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
 
 function setStatus(message) {
   if (!message) {
@@ -76,6 +107,43 @@ function setError(message, canRetry = false) {
   errorBox.classList.remove("hidden");
 }
 
+async function updateTabBadge(targetHost, gradeInfo) {
+  const cleanTarget = (targetHost || "").replace(/^www\./, "");
+  const cleanActive = (activeTabHost || "").replace(/^www\./, "");
+  if (!activeTabId || !cleanActive || cleanActive !== cleanTarget || !extApi?.action?.setBadgeText) {
+    return;
+  }
+  try {
+    await extApi.action.setBadgeText({ tabId: activeTabId, text: gradeInfo.grade });
+    if (extApi.action.setBadgeBackgroundColor) {
+      await extApi.action.setBadgeBackgroundColor({ tabId: activeTabId, color: gradeInfo.color });
+    }
+    if (extApi.action.setBadgeTextColor) {
+      await extApi.action.setBadgeTextColor({ tabId: activeTabId, color: "#ffffff" });
+    }
+  } catch {
+    // Ignore badge API differences across browsers.
+  }
+}
+
+function setActiveTab(name) {
+  activeTabName = name;
+  for (const btn of tabButtons) {
+    const selected = btn.dataset.tab === name;
+    btn.classList.toggle("is-active", selected);
+    btn.setAttribute("aria-selected", selected ? "true" : "false");
+  }
+  for (const [key, panel] of Object.entries(panels)) {
+    panel.classList.toggle("hidden", key !== name);
+  }
+  if (name === "dns" && currentReport?.domain) {
+    const cacheKey = `${currentReport.domain}:${currentDnsType}`;
+    if (dnsLoadedForKey !== cacheKey) {
+      loadDnsPropagation(currentReport.domain, currentDnsType);
+    }
+  }
+}
+
 async function loadHistory() {
   if (extApi?.storage?.local?.get) {
     try {
@@ -101,7 +169,7 @@ async function saveHistory(next) {
 }
 
 function renderHistory() {
-  while (historyList.firstChild) historyList.removeChild(historyList.firstChild);
+  clearNode(historyList);
   if (!historyCache.length) {
     historySection.classList.add("hidden");
     return;
@@ -128,7 +196,7 @@ function renderHistory() {
   historySection.classList.remove("hidden");
 }
 
-async function scanActiveTabWpAssets(targetDomain) {
+async function scanActiveTabLiveInfo(targetDomain) {
   if (!extApi?.scripting?.executeScript || !extApi?.tabs?.query) return null;
   const cleanTarget = targetDomain.replace(/^www\./, "");
   const cleanActive = activeTabHost.replace(/^www\./, "");
@@ -140,26 +208,193 @@ async function scanActiveTabWpAssets(targetDomain) {
     if (!tabId) return null;
     const res = await extApi.scripting.executeScript({
       target: { tabId },
-      func: () =>
-        Array.from(document.querySelectorAll("script[src], link[href]"), (el) =>
+      func: () => ({
+        protocol: window.location.protocol,
+        urls: Array.from(document.querySelectorAll("script[src], link[href], img[src]"), (el) =>
           el.getAttribute("src") || el.getAttribute("href") || "",
         ),
+      }),
     });
-    const urls = res?.[0]?.result;
-    return parseWpAssetsFromUrls(urls);
+    const payload = res?.[0]?.result;
+    return parseWpAssetsFromUrls(payload?.urls, payload?.protocol);
   } catch {
     return null;
+  }
+}
+
+function renderSecurityTab(report, liveTabInfo) {
+  const sec = buildSecurityChecks(report, liveTabInfo);
+
+  clearNode(redirectList);
+  if (!sec.redirects.length) {
+    const li = document.createElement("li");
+    li.className = "sec-muted";
+    li.textContent = "No redirect hops captured over HTTP.";
+    redirectList.appendChild(li);
+  } else {
+    for (const hop of sec.redirects) {
+      const li = document.createElement("li");
+      li.className = "sec-row";
+
+      const urlSpan = document.createElement("span");
+      urlSpan.className = "sec-hop-url";
+      urlSpan.textContent = hop.url;
+
+      const badge = document.createElement("span");
+      const okStatus = hop.status >= 200 && hop.status < 400;
+      badge.className = `badge ${okStatus ? "tone-fast" : "tone-slow"}`;
+      badge.textContent = `${hop.status} · ${hop.ms}ms`;
+
+      li.appendChild(urlSpan);
+      li.appendChild(badge);
+      redirectList.appendChild(li);
+    }
+  }
+
+  clearNode(headerChips);
+  if (!sec.headers.length) {
+    const empty = document.createElement("p");
+    empty.className = "sec-muted";
+    empty.textContent = "Site did not answer HTTP headers.";
+    headerChips.appendChild(empty);
+  } else {
+    for (const hdr of sec.headers) {
+      const chip = document.createElement("span");
+      chip.className = `header-chip ${hdr.ok ? "is-ok" : "is-miss"}`;
+      chip.textContent = `${hdr.ok ? "✓" : "✗"} ${hdr.label}`;
+      headerChips.appendChild(chip);
+    }
+  }
+
+  clearNode(exposureList);
+  if (!sec.exposures.length) {
+    exposureCard.classList.add("hidden");
+  } else {
+    exposureCard.classList.remove("hidden");
+    for (const item of sec.exposures) {
+      const li = document.createElement("li");
+      li.className = "sec-row";
+
+      const left = document.createElement("span");
+      left.textContent = `${item.label} — ${item.detail}`;
+
+      const badge = document.createElement("span");
+      badge.className = `badge ${item.ok ? "tone-fast" : "tone-slow"}`;
+      badge.textContent = item.ok ? "Safe" : "Risk";
+
+      li.appendChild(left);
+      li.appendChild(badge);
+      exposureList.appendChild(li);
+    }
+  }
+}
+
+function renderDnsPropagation(data) {
+  dnsStatusBanner.classList.remove("hidden", "dns-banner-ok", "dns-banner-warn", "dns-banner-neutral");
+  if (data.status === "propagated") {
+    dnsStatusBanner.classList.add("dns-banner-ok");
+  } else if (data.status === "updating" || data.status === "error") {
+    dnsStatusBanner.classList.add("dns-banner-warn");
+  } else {
+    dnsStatusBanner.classList.add("dns-banner-neutral");
+  }
+  dnsStatusBanner.textContent = data.summary;
+
+  clearNode(dnsResolverList);
+  for (const r of data.resolvers || []) {
+    const li = document.createElement("li");
+    li.className = "dns-row";
+
+    const top = document.createElement("div");
+    top.className = "dns-row-top";
+
+    const title = document.createElement("span");
+    title.textContent = `${r.name} (${r.ip})`;
+
+    const meta = document.createElement("span");
+    meta.className = "dns-meta";
+    meta.textContent = `${r.region} · ${r.ttl !== undefined ? `TTL ${r.ttl}s · ` : ""}${r.ms}ms`;
+
+    top.appendChild(title);
+    top.appendChild(meta);
+    li.appendChild(top);
+
+    const recsWrap = document.createElement("div");
+    recsWrap.className = "dns-records";
+    if (!r.ok) {
+      const errSpan = document.createElement("span");
+      errSpan.className = "sec-muted";
+      errSpan.textContent = `Unreachable (${r.error || "timeout"})`;
+      recsWrap.appendChild(errSpan);
+    } else if (!r.records?.length) {
+      const noneSpan = document.createElement("span");
+      noneSpan.className = "sec-muted";
+      noneSpan.textContent = `No ${data.type} records`;
+      recsWrap.appendChild(noneSpan);
+    } else {
+      for (const rec of r.records) {
+        const code = document.createElement("code");
+        code.className = "dns-record-code";
+        code.textContent = rec;
+        recsWrap.appendChild(code);
+      }
+    }
+    li.appendChild(recsWrap);
+    dnsResolverList.appendChild(li);
+  }
+}
+
+async function loadDnsPropagation(domain, type) {
+  if (!domain) return;
+  if (dnsController) dnsController.abort("superseded");
+  const controller = new AbortController();
+  dnsController = controller;
+  const seq = ++dnsSeq;
+
+  dnsWebLink.href = `https://changemyhost.com/tools/dns-propagation-checker/?site=${encodeURIComponent(domain)}&type=${encodeURIComponent(type)}`;
+  dnsStatusBanner.classList.add("hidden");
+  clearNode(dnsResolverList);
+  dnsSkeleton.classList.remove("hidden");
+
+  try {
+    const res = await fetch(
+      `${DNS_PROP_API}?site=${encodeURIComponent(domain)}&type=${encodeURIComponent(type)}`,
+      { signal: controller.signal },
+    );
+    if (seq !== dnsSeq) return;
+    dnsSkeleton.classList.add("hidden");
+    if (!res.ok) {
+      dnsStatusBanner.className = "dns-banner dns-banner-warn";
+      dnsStatusBanner.textContent = (await res.text()) || `HTTP ${res.status}`;
+      return;
+    }
+    const data = await res.json();
+    if (seq !== dnsSeq) return;
+    dnsLoadedForKey = `${domain}:${type}`;
+    renderDnsPropagation(data);
+  } catch {
+    if (seq !== dnsSeq || controller.signal.reason === "superseded") return;
+    dnsSkeleton.classList.add("hidden");
+    dnsStatusBanner.className = "dns-banner dns-banner-warn";
+    dnsStatusBanner.textContent = "Could not load global DNS networks right now.";
   }
 }
 
 function renderReport(report, liveTabInfo = null) {
   currentReport = report;
   currentLiveTabInfo = liveTabInfo;
+  dnsLoadedForKey = "";
   reportDomain.textContent = report.domain;
   unreachableNote.classList.toggle("hidden", Boolean(report.reachable));
 
-  // Clear and rebuild alerts & rows strictly via textContent (required for AMO safety).
-  while (riskAlerts.firstChild) riskAlerts.removeChild(riskAlerts.firstChild);
+  const gradeInfo = computeSiteGrade(report, liveTabInfo);
+  gradePill.textContent = `Grade ${gradeInfo.grade} · ${gradeInfo.score}/100`;
+  gradePill.style.backgroundColor = gradeInfo.color;
+  gradePill.title = gradeInfo.reasons.length ? gradeInfo.reasons.join(", ") : gradeInfo.label;
+  gradePill.classList.remove("hidden");
+  updateTabBadge(report.domain, gradeInfo);
+
+  clearNode(riskAlerts);
   const alerts = computeRiskAlerts(report);
   for (const alert of alerts) {
     const li = document.createElement("li");
@@ -169,7 +404,7 @@ function renderReport(report, liveTabInfo = null) {
   }
   riskAlerts.classList.toggle("hidden", alerts.length === 0);
 
-  while (reportRows.firstChild) reportRows.removeChild(reportRows.firstChild);
+  clearNode(reportRows);
   for (const row of buildRows(report, liveTabInfo)) {
     const item = document.createElement("div");
     item.className = row.highlight ? "row row-highlight" : "row";
@@ -209,6 +444,8 @@ function renderReport(report, liveTabInfo = null) {
     reportRows.appendChild(item);
   }
 
+  renderSecurityTab(report, liveTabInfo);
+
   const extLinks = externalToolLinks(report.domain);
   pagespeedLink.href = extLinks.pagespeed;
   mxtoolboxLink.href = extLinks.mxtoolbox;
@@ -216,7 +453,7 @@ function renderReport(report, liveTabInfo = null) {
   quoteCta.href = `https://changemyhost.com/contact/?website=${encodeURIComponent(
     report.domain,
   )}&from=extension`;
-  quoteCta.textContent = `Get a free moving plan for ${report.domain}`;
+  quoteCta.textContent = gradeCtaCopy(gradeInfo, report.domain);
 
   const match = hostMigrationFor(report.host?.name);
   if (match) {
@@ -228,6 +465,7 @@ function renderReport(report, liveTabInfo = null) {
   }
 
   reportSection.classList.remove("hidden");
+  setActiveTab(activeTabName);
 }
 
 async function runLookup(rawInput) {
@@ -260,7 +498,7 @@ async function runLookup(rawInput) {
   try {
     const [res, liveTabInfo] = await Promise.all([
       fetch(`${API_BASE}?site=${encodeURIComponent(host)}`, { signal: controller.signal }),
-      scanActiveTabWpAssets(host),
+      scanActiveTabLiveInfo(host),
     ]);
     if (seq !== requestSeq) return;
     if (!res.ok) {
@@ -336,15 +574,41 @@ function wireCopyButton(btn, label, getter) {
   });
 }
 
-async function getActiveTabUrl() {
-  if (!extApi?.tabs?.query) return "";
+async function getActiveTabMeta() {
+  if (!extApi?.tabs?.query) return { id: null, url: "" };
   try {
     const tabs = await extApi.tabs.query({ active: true, currentWindow: true });
-    return tabs?.[0]?.url || "";
+    return { id: tabs?.[0]?.id ?? null, url: tabs?.[0]?.url || "" };
   } catch {
-    return "";
+    return { id: null, url: "" };
   }
 }
+
+for (const btn of tabButtons) {
+  btn.addEventListener("click", () => {
+    setActiveTab(btn.dataset.tab || "overview");
+  });
+}
+
+for (const btn of dnsTypeButtons) {
+  btn.addEventListener("click", () => {
+    const nextType = btn.dataset.type || "A";
+    currentDnsType = nextType;
+    for (const b of dnsTypeButtons) {
+      b.classList.toggle("is-active", b === btn);
+    }
+    if (currentReport?.domain) {
+      loadDnsPropagation(currentReport.domain, nextType);
+    }
+  });
+}
+
+dnsRefreshBtn.addEventListener("click", () => {
+  if (currentReport?.domain) {
+    dnsLoadedForKey = "";
+    loadDnsPropagation(currentReport.domain, currentDnsType);
+  }
+});
 
 form.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -383,9 +647,10 @@ clearHistoryBtn.addEventListener("click", async (e) => {
 
 (async () => {
   await loadHistory();
-  const activeUrl = await getActiveTabUrl();
-  const host = extractHostname(activeUrl);
+  const activeTab = await getActiveTabMeta();
+  const host = extractHostname(activeTab.url);
   activeTabHost = host || "";
+  activeTabId = activeTab.id;
   if (host) {
     await runLookup(host);
   } else {

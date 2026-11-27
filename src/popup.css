@@ -231,6 +231,18 @@ body {
   gap: 8px;
 }
 
+.domain-title-wrap {
+  min-width: 0;
+}
+
+.domain-grade-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
 .report-eyebrow {
   margin: 0;
   font-size: 10px;
@@ -241,10 +253,48 @@ body {
 }
 
 .report-domain {
-  margin: 2px 0 0;
+  margin: 0;
   font-size: 15.5px;
   font-weight: 800;
   word-break: break-word;
+}
+
+.grade-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.tab-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 10px;
+  padding: 3px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.tab-btn {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tab-btn.is-active {
+  background: var(--violet);
+  color: #ffffff;
 }
 
 .report-tools {
@@ -381,6 +431,179 @@ body {
 .tone-slow {
   background: #fee2e2;
   color: #991b1b;
+}
+
+.sec-card {
+  margin-top: 9px;
+  padding: 10px 11px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.sec-title {
+  margin: 0 0 7px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.sec-list,
+.dns-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.sec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.sec-hop-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.sec-muted {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.header-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.header-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.header-chip.is-ok {
+  border-color: #10b981;
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.header-chip.is-miss {
+  border-color: #f87171;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.dns-toolbar {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dns-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dns-type-btn {
+  padding: 3px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dns-type-btn.is-active {
+  background: var(--sun);
+  color: #111827;
+}
+
+.dns-banner {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dns-banner-ok {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.dns-banner-warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
+.dns-banner-neutral {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dns-list {
+  margin-top: 8px;
+}
+
+.dns-row {
+  padding: 8px 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 12px;
+  background: var(--surface);
+  display: grid;
+  gap: 4px;
+}
+
+.dns-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dns-meta {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.dns-records {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dns-record-code {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  word-break: break-all;
 }
 
 .quick-links {

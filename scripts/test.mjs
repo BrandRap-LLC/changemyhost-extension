@@ -5,12 +5,15 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   buildRows,
+  buildSecurityChecks,
   computeRiskAlerts,
+  computeSiteGrade,
   externalToolLinks,
   extractHostname,
   formatHistoryCsv,
   formatMarkdownReport,
   formatPlainTextReport,
+  gradeCtaCopy,
   hostMigrationFor,
   parseWpAssetsFromUrls,
   shareReportUrl,
@@ -29,15 +32,28 @@ test("extractHostname parses public URLs and rejects internal/private targets", 
   assert.equal(extractHostname("notadomain"), null);
 });
 
-test("hostMigrationFor maps supported hosts to Change My Host guides", () => {
-  assert.deepEqual(hostMigrationFor("GoDaddy"), {
-    name: "GoDaddy",
-    url: "https://changemyhost.com/migration/godaddy/",
-  });
-  assert.deepEqual(hostMigrationFor("WP Engine"), {
-    name: "WP Engine",
-    url: "https://changemyhost.com/migration/wp-engine/",
-  });
+test("hostMigrationFor maps all 13 supported hosts to Change My Host guides", () => {
+  const cases = [
+    ["GoDaddy", "godaddy"],
+    ["Bluehost", "bluehost"],
+    ["HostGator", "hostgator"],
+    ["SiteGround", "siteground"],
+    ["WP Engine", "wp-engine"],
+    ["DreamHost", "dreamhost"],
+    ["Hostinger", "hostinger"],
+    ["IONOS", "ionos"],
+    ["Namecheap", "namecheap"],
+    ["Flywheel", "flywheel"],
+    ["A2 Hosting", "a2-hosting"],
+    ["InMotion Hosting", "inmotion"],
+    ["Network Solutions", "network-solutions"],
+  ];
+  for (const [host, slug] of cases) {
+    assert.equal(
+      hostMigrationFor(host)?.url,
+      `https://changemyhost.com/migration/${slug}/`,
+    );
+  }
   assert.equal(hostMigrationFor("Amazon AWS"), null);
 });
 
@@ -58,18 +74,121 @@ test("computeRiskAlerts flags email-on-host, missing DMARC, expiring domain, slo
   assert.match(alerts[2].text, /19 days/);
 });
 
-test("parseWpAssetsFromUrls extracts unique theme and plugins and injects WP stack row", () => {
-  const live = parseWpAssetsFromUrls([
-    "https://site.com/wp-content/themes/astra/assets/css/main.css",
-    "https://site.com/wp-content/plugins/woocommerce/assets/js/cart.js",
-    "https://site.com/wp-content/plugins/elementor/assets/js/frontend.js",
-    "https://site.com/wp-content/plugins/woocommerce/assets/js/checkout.js",
-  ]);
-  assert.deepEqual(live, { wpTheme: "astra", wpPlugins: ["woocommerce", "elementor"] });
+test("computeSiteGrade scores A, C, and F accurately and tailors CTA copy", () => {
+  const gradeA = computeSiteGrade({
+    domain: "fast.com",
+    speed: { ms: 120, https: true, redirectsToHttps: true },
+    email: { name: "Google Workspace" },
+    emailAuth: { spf: true, dmarc: true },
+    security: {
+      redirects: [],
+      headers: {
+        hsts: true,
+        csp: true,
+        xFrameOptions: true,
+        xContentTypeOptions: true,
+        referrerPolicy: true,
+        permissionsPolicy: true,
+      },
+    },
+  });
+  assert.equal(gradeA.grade, "A");
+  assert.equal(gradeA.score, 100);
+  assert.equal(gradeCtaCopy(gradeA, "fast.com"), "Get a free moving plan for fast.com");
+
+  const gradeC = computeSiteGrade({
+    domain: "medium.com",
+    speed: { ms: 900, https: true, redirectsToHttps: false },
+    email: { name: "Google Workspace" },
+    emailAuth: { spf: true, dmarc: false },
+    security: {
+      redirects: [],
+      headers: {
+        hsts: true,
+        csp: true,
+        xFrameOptions: true,
+        xContentTypeOptions: true,
+        referrerPolicy: true,
+        permissionsPolicy: false,
+      },
+    },
+  });
+  assert.equal(gradeC.grade, "C");
+  assert.match(gradeCtaCopy(gradeC, "medium.com"), /^Grade C — Speed up & harden/);
+
+  const gradeF = computeSiteGrade(
+    {
+      domain: "risky.com",
+      speed: { ms: 1200, https: false, redirectsToHttps: false },
+      email: { name: "cPanel mail" },
+      emailAuth: { spf: false, dmarc: false },
+      security: {
+        redirects: [],
+        headers: {
+          hsts: false,
+          csp: false,
+          xFrameOptions: false,
+          xContentTypeOptions: false,
+          referrerPolicy: false,
+          permissionsPolicy: false,
+        },
+        wpExposed: { xmlrpc: true, usersApi: true },
+      },
+    },
+    { mixedContentCount: 3 },
+  );
+  assert.equal(gradeF.grade, "F");
+  assert.match(gradeCtaCopy(gradeF, "risky.com"), /^Grade F — Move risky\.com to faster hosting/);
+});
+
+test("parseWpAssetsFromUrls extracts theme, plugins, and mixed-content count", () => {
+  const live = parseWpAssetsFromUrls(
+    [
+      "https://site.com/wp-content/themes/astra/assets/css/main.css",
+      "https://site.com/wp-content/plugins/woocommerce/assets/js/cart.js",
+      "http://site.com/wp-content/plugins/elementor/assets/js/frontend.js",
+      "https://site.com/wp-content/plugins/woocommerce/assets/js/checkout.js",
+    ],
+    "https:",
+  );
+  assert.deepEqual(live, {
+    wpTheme: "astra",
+    wpPlugins: ["woocommerce", "elementor"],
+    mixedContentCount: 1,
+  });
 
   const rows = buildRows({ domain: "site.com", reachable: true }, live);
   assert.equal(rows[0].id, "wp-live");
   assert.equal(rows[0].value, "Theme: astra · Plugins: woocommerce, elementor");
+});
+
+test("buildSecurityChecks formats redirect hops, 6 headers, and exposures", () => {
+  const sec = buildSecurityChecks(
+    {
+      security: {
+        redirects: [
+          { url: "http://example.com/", status: 301, ms: 15 },
+          { url: "https://example.com/", status: 200, ms: 32 },
+        ],
+        headers: {
+          hsts: true,
+          csp: false,
+          xFrameOptions: true,
+          xContentTypeOptions: true,
+          referrerPolicy: false,
+          permissionsPolicy: false,
+        },
+        wpExposed: { xmlrpc: true, usersApi: false },
+      },
+    },
+    { mixedContentCount: 0 },
+  );
+  assert.equal(sec.redirects.length, 2);
+  assert.equal(sec.headers.length, 6);
+  assert.equal(sec.headers.find((h) => h.key === "hsts")?.ok, true);
+  assert.equal(sec.headers.find((h) => h.key === "csp")?.ok, false);
+  assert.equal(sec.exposures.length, 3);
+  assert.equal(sec.exposures.find((e) => e.id === "wp-xmlrpc")?.ok, false);
 });
 
 test("buildRows and Markdown/share exports format reports accurately", () => {
@@ -102,11 +221,12 @@ test("buildRows and Markdown/share exports format reports accurately", () => {
   assert.match(externalToolLinks("changemyhost.com").mxtoolbox, /changemyhost\.com/);
 
   const md = formatMarkdownReport(cfReport);
-  assert.match(md, /^## Site Audit — changemyhost\.com/);
+  assert.match(md, /^## Site Audit — changemyhost\.com \(Grade [A-F]/);
   assert.match(md, /\| Web host \| Hidden behind Cloudflare \|/);
 
   const plain = formatPlainTextReport(cfReport);
   assert.match(plain, /Site Inspector Report — changemyhost\.com/);
+  assert.match(plain, /Grade: [A-F] \(/);
 });
 
 test("upsertHistory dedupes & caps at 20, and formatHistoryCsv escapes cleanly", () => {
@@ -123,11 +243,11 @@ test("upsertHistory dedupes & caps at 20, and formatHistoryCsv escapes cleanly",
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {
   const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
-  assert.equal(chromeManifest.version, "1.1.0");
+  assert.equal(chromeManifest.version, "1.2.0");
   assert.deepEqual(chromeManifest.permissions, ["activeTab", "scripting", "storage"]);
 
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
-  assert.equal(ffManifest.version, "1.1.0");
+  assert.equal(ffManifest.version, "1.2.0");
   assert.equal(ffManifest.browser_specific_settings.gecko.id, "site-inspector@changemyhost.com");
   assert.equal(ffManifest.browser_specific_settings.gecko.strict_min_version, "140.0");
   assert.equal(ffManifest.browser_specific_settings.gecko_android.strict_min_version, "142.0");
