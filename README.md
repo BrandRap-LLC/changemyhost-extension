@@ -1,5 +1,7 @@
 # Change My Host — Site & Host Inspector Extension
 
+[![Change My Host Grade](https://changemyhost.com/api/badge?site=changemyhost.com)](https://changemyhost.com/audit/?site=changemyhost.com)
+
 One-click browser extension (`v1.2.0`) for Chrome, Edge, Firefox, and Safari (macOS) that inspects any live website's real host, A–F security grade, redirect chain, global DNS propagation, email auth (MX, SPF & DMARC), WordPress plugins/exposure, and live TTFB speed via `https://changemyhost.com/api/lookup`.
 
 ## What's Inside (`v1.2.0`)
