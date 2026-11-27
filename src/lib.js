@@ -327,13 +327,25 @@ export function detectTechAndPixels(snapshot = {}) {
   if (hints.has("ng") || globals.has("ng")) addUnique(frameworks, "Angular");
   if (/wordpress/i.test(gen) || /\/wp-content\//i.test(joined) || /\/wp-includes\//i.test(joined)) addUnique(frameworks, "WordPress");
   if (/woocommerce/i.test(gen) || /\/wp-content\/plugins\/woocommerce\//i.test(joined) || hints.has("woocommerce")) addUnique(frameworks, "WooCommerce");
+  if (/\/wp-content\/plugins\/elementor\//i.test(joined) || hints.has("elementor")) addUnique(frameworks, "Elementor");
+  if (/\/themes\/Divi\//i.test(joined)) addUnique(frameworks, "Divi");
+  if (/\/wp-content\/plugins\/wp-rocket\//i.test(joined) || /wp-rocket/i.test(joined)) addUnique(frameworks, "WP Rocket");
+  if (/yoast/i.test(gen) || /yoast/i.test(joined)) addUnique(frameworks, "Yoast SEO");
+  if (/rank-math/i.test(gen) || /rank-math/i.test(joined)) addUnique(frameworks, "Rank Math");
+  if (/litespeed/i.test(joined)) addUnique(frameworks, "LiteSpeed Cache");
   if (globals.has("Shopify") || /cdn\.shopify\.com/i.test(joined)) addUnique(frameworks, "Shopify");
   if (/webflow/i.test(gen) || hints.has("webflow") || /website-files\.com/i.test(joined)) addUnique(frameworks, "Webflow");
   if (/wix\.com/i.test(gen) || /static\.wixstatic\.com/i.test(joined)) addUnique(frameworks, "Wix");
   if (/squarespace/i.test(gen) || /squarespace\.com/i.test(joined)) addUnique(frameworks, "Squarespace");
   if (hints.has("tailwind") || /tailwind/i.test(joined)) addUnique(frameworks, "Tailwind CSS");
   if (hints.has("bootstrap") || /bootstrap(\.min)?\.(css|js)/i.test(joined)) addUnique(frameworks, "Bootstrap");
+  if (globals.has("Alpine") || hints.has("alpine") || /alpinejs/i.test(joined)) addUnique(frameworks, "Alpine.js");
+  if (globals.has("htmx") || hints.has("htmx") || /htmx\.org/i.test(joined)) addUnique(frameworks, "HTMX");
+  if (globals.has("gsap") || /gsap(\.min)?\.js/i.test(joined)) addUnique(frameworks, "GSAP");
   if (globals.has("jQuery") || /jquery([.-]\d|\b)/i.test(joined)) addUnique(frameworks, "jQuery");
+  if (/fonts\.googleapis\.com/i.test(joined)) addUnique(frameworks, "Google Fonts");
+  if (/use\.typekit\.net/i.test(joined)) addUnique(frameworks, "Adobe Fonts");
+  if (/fontawesome|font-awesome|kit\.fontawesome\.com/i.test(joined)) addUnique(frameworks, "Font Awesome");
 
   const gtmMatch = joined.match(/GTM-[A-Z0-9]{4,10}/);
   if (gtmMatch || /googletagmanager\.com\/gtm\.js/i.test(joined) || globals.has("google_tag_manager")) {
@@ -349,6 +361,7 @@ export function detectTechAndPixels(snapshot = {}) {
   if (/cdn\.usefathom\.com/i.test(joined) || globals.has("fathom")) addUnique(analytics, "Fathom");
   if (/static\.hotjar\.com/i.test(joined) || globals.has("hj")) addUnique(analytics, "Hotjar");
   if (/clarity\.ms\/tag\//i.test(joined) || globals.has("clarity")) addUnique(analytics, "Microsoft Clarity");
+  if (/static\.cloudflareinsights\.com/i.test(joined)) addUnique(analytics, "Cloudflare Insights");
   if (/cdn\.segment\.com/i.test(joined) || globals.has("analytics")) addUnique(analytics, "Segment");
   if (/cdn\.mxpnl\.com|mixpanel/i.test(joined) || globals.has("mixpanel")) addUnique(analytics, "Mixpanel");
 
@@ -360,6 +373,9 @@ export function detectTechAndPixels(snapshot = {}) {
   if (/static\.klaviyo\.com/i.test(joined) || globals.has("klaviyo")) addUnique(services, "Klaviyo");
   if (/browser\.sentry-cdn\.com|sentry\.io/i.test(joined) || globals.has("__SENTRY__")) addUnique(services, "Sentry");
   if (/client\.crisp\.chat/i.test(joined) || globals.has("$crisp")) addUnique(services, "Crisp");
+  if (/static\.zdassets\.com|zendesk/i.test(joined) || globals.has("zE")) addUnique(services, "Zendesk");
+  if (/chimpstatic\.com|list-manage\.com/i.test(joined)) addUnique(services, "Mailchimp");
+  if (/embed\.typeform\.com/i.test(joined)) addUnique(services, "Typeform");
   if (/assets\.calendly\.com/i.test(joined) || globals.has("Calendly")) addUnique(services, "Calendly");
   if (/app\.cal\.com|cal\.com\/embed/i.test(joined) || globals.has("Cal")) addUnique(services, "Cal.com");
 
@@ -1189,4 +1205,195 @@ export function formatHistoryCsv(history) {
       .join(","),
   );
   return [header, ...rows].join("\n");
+}
+
+const CACHE_HEADERS = [
+  ["cf-cache-status", "Cloudflare"],
+  ["x-vercel-cache", "Vercel"],
+  ["x-litespeed-cache", "LiteSpeed"],
+  ["x-kinsta-cache", "Kinsta"],
+  ["x-cache", "Edge/CDN"],
+  ["x-proxy-cache", "Proxy"],
+  ["x-fastcgi-cache", "FastCGI"],
+];
+
+const IMPORTANT_HEADERS = [
+  "server",
+  "x-powered-by",
+  "cf-cache-status",
+  "x-cache",
+  "x-vercel-cache",
+  "x-litespeed-cache",
+  "x-kinsta-cache",
+  "cache-control",
+  "content-encoding",
+  "strict-transport-security",
+  "content-security-policy",
+];
+
+/**
+ * Normalizes live HTTP response headers and detects CDN/cache HIT or MISS status.
+ */
+export function parseResponseHeaders(rawHeaders = {}) {
+  const entries = [];
+  if (rawHeaders && typeof rawHeaders === "object") {
+    for (const [k, v] of Object.entries(rawHeaders)) {
+      if (!k || v === undefined || v === null) continue;
+      entries.push([String(k).toLowerCase(), String(v)]);
+    }
+  }
+  entries.sort((a, b) => a[0].localeCompare(b[0]));
+  const map = new Map(entries);
+
+  let cacheStatus = null;
+  for (const [hdr, provider] of CACHE_HEADERS) {
+    const val = map.get(hdr);
+    if (val) {
+      cacheStatus = {
+        header: `${provider} (${hdr})`,
+        value: val,
+        hit: /\bhit\b/i.test(val),
+      };
+      break;
+    }
+  }
+
+  const highlights = [];
+  for (const key of IMPORTANT_HEADERS) {
+    const val = map.get(key);
+    if (val) highlights.push([key, val.length > 80 ? `${val.slice(0, 80)}…` : val]);
+  }
+
+  return { cacheStatus, highlights, all: entries };
+}
+
+/**
+ * Analyzes SERP preview, H1-H6 heading hierarchy, links, images, and reading metrics.
+ */
+export function analyzePageSeo(snapshot = {}) {
+  const headings = Array.isArray(snapshot?.headings) ? snapshot.headings.slice(0, 80) : [];
+  const counts = { H1: 0, H2: 0, H3: 0, H4: 0, H5: 0, H6: 0 };
+  const skippedLevels = [];
+  let prevNum = 0;
+
+  for (const h of headings) {
+    const tag = String(h?.tag || "").toUpperCase();
+    if (tag in counts) counts[tag] += 1;
+    const num = Number(tag.slice(1));
+    if (num >= 1 && num <= 6) {
+      if (prevNum > 0 && num - prevNum > 1) {
+        addUnique(skippedLevels, `H${prevNum} → H${num}`);
+      }
+      prevNum = num;
+    }
+  }
+
+  let pageHost = "";
+  try {
+    pageHost = new URL(snapshot?.url || "").hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    pageHost = "";
+  }
+
+  let internal = 0;
+  let external = 0;
+  let nofollow = 0;
+  const links = Array.isArray(snapshot?.links) ? snapshot.links : [];
+  for (const l of links) {
+    const rel = String(l?.rel || "").toLowerCase();
+    if (rel.includes("nofollow") || rel.includes("sponsored") || rel.includes("ugc")) nofollow += 1;
+    const href = String(l?.href || "").trim();
+    if (!href || href.startsWith("#") || /^javascript:|^mailto:|^tel:/i.test(href)) continue;
+    try {
+      const targetHost = new URL(href, snapshot?.url || "https://example.com").hostname.toLowerCase().replace(/^www\./, "");
+      if (pageHost && targetHost === pageHost) internal += 1;
+      else external += 1;
+    } catch {
+      // Ignore invalid links.
+    }
+  }
+
+  const images = Array.isArray(snapshot?.images) ? snapshot.images : [];
+  let missingAlt = 0;
+  let missingDimensions = 0;
+  for (const img of images) {
+    if (img?.alt === null || img?.alt === undefined || String(img.alt).trim() === "") missingAlt += 1;
+    if (!img?.width || !img?.height) missingDimensions += 1;
+  }
+
+  const wordCount = Math.max(0, Number(snapshot?.wordCount ?? 0));
+  const readingMinutes = wordCount > 0 ? Math.max(1, Math.round(wordCount / 225)) : 0;
+
+  return {
+    serp: {
+      title: String(snapshot?.title || "").trim() || "(Missing title)",
+      description: String(snapshot?.description || "").trim() || "(Missing meta description)",
+      url: String(snapshot?.url || "").trim(),
+    },
+    counts,
+    outline: headings.slice(0, 40),
+    skippedLevels,
+    links: { total: internal + external, internal, external, nofollow },
+    images: { total: images.length, missingAlt, missingDimensions },
+    wordCount,
+    readingMinutes,
+  };
+}
+
+/**
+ * Converts CSS rgb()/rgba() or #hex colors into normalized 6-char hex; returns "" for transparent.
+ */
+export function rgbToHex(color) {
+  if (!color || typeof color !== "string") return "";
+  const trimmed = color.trim().toLowerCase();
+  if (trimmed === "transparent") return "";
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed;
+  if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+    return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`;
+  }
+  const m = trimmed.match(/^rgba?\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)(?:\s*[,/]\s*([0-9.]+))?\s*\)$/);
+  if (!m) return "";
+  if (m[4] !== undefined && Number(m[4]) === 0) return "";
+  const hex = [m[1], m[2], m[3]]
+    .map((n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, "0"))
+    .join("");
+  return `#${hex}`;
+}
+
+/**
+ * Deduplicates primary font families by role and normalizes top hex color swatches.
+ */
+export function analyzeTypographyAndColors(design = {}) {
+  const fonts = [];
+  const seenFont = new Set();
+  for (const f of Array.isArray(design?.fonts) ? design.fonts : []) {
+    const primary = String(f?.family || "").split(",")[0].replace(/["']/g, "").trim();
+    if (!primary) continue;
+    const role = String(f?.role || "Text");
+    const size = String(f?.size || "");
+    const weight = String(f?.weight || "");
+    const key = `${role}:${primary}:${size}`;
+    if (seenFont.has(key)) continue;
+    seenFont.add(key);
+    fonts.push({ role, family: primary, size, weight });
+    if (fonts.length >= 6) break;
+  }
+
+  const colors = [];
+  for (const raw of Array.isArray(design?.colors) ? design.colors : []) {
+    const hex = rgbToHex(raw);
+    if (hex) addUnique(colors, hex);
+    if (colors.length >= 10) break;
+  }
+
+  return { fonts, colors };
+}
+
+/**
+ * Builds a single-line safe curl command for inspecting headers and redirects from terminal.
+ */
+export function formatCurlCommand(url) {
+  const clean = String(url || "").replace(/[\r\n"`$\\]/g, "").trim();
+  if (!clean) return "";
+  return `curl -ILs "${clean}"`;
 }

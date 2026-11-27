@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  analyzePageSeo,
   analyzeSiteAudit,
   analyzeTracking,
+  analyzeTypographyAndColors,
   buildRows,
   buildSecurityChecks,
   computeRiskAlerts,
@@ -13,12 +15,15 @@ import {
   detectTechAndPixels,
   externalToolLinks,
   extractHostname,
+  formatCurlCommand,
   formatHistoryCsv,
   formatMarkdownReport,
   formatPlainTextReport,
   gradeCtaCopy,
   hostMigrationFor,
+  parseResponseHeaders,
   parseWpAssetsFromUrls,
+  rgbToHex,
   shareReportUrl,
   upsertHistory,
 } from "../src/lib.js";
@@ -374,15 +379,77 @@ test("analyzeTracking extracts GTM, sGTM, ad pixel IDs, dataLayer, Consent Mode 
   assert.match(md, /sGTM:sst\.example\.com/);
 });
 
+test("parseResponseHeaders detects Cloudflare/LiteSpeed cache HIT and key headers", () => {
+  const cf = parseResponseHeaders({
+    "CF-Cache-Status": "HIT",
+    Server: "cloudflare",
+    "Cache-Control": "public, max-age=3600",
+    "X-Custom-Debug": "1",
+  });
+  assert.deepEqual(cf.cacheStatus, { header: "Cloudflare (cf-cache-status)", value: "HIT", hit: true });
+  assert.equal(cf.highlights.length, 3);
+  assert.equal(cf.all.length, 4);
+
+  const ls = parseResponseHeaders({ "x-litespeed-cache": "miss" });
+  assert.equal(ls.cacheStatus?.hit, false);
+});
+
+test("analyzePageSeo computes SERP card, skipped H1-H3, internal/external/nofollow links, and alt gaps", () => {
+  const seo = analyzePageSeo({
+    url: "https://example.com/pricing/",
+    title: "Fast WordPress Hosting",
+    description: "Move off slow shared hosting with zero downtime.",
+    headings: [
+      { tag: "H1", text: "Pricing" },
+      { tag: "H3", text: "Plans" },
+    ],
+    links: [
+      { href: "https://example.com/contact/", rel: "" },
+      { href: "https://other.org/ref", rel: "nofollow sponsored" },
+    ],
+    images: [
+      { alt: "", width: "", height: "" },
+      { alt: "Hero", width: "800", height: "400" },
+    ],
+    wordCount: 450,
+  });
+  assert.equal(seo.serp.title, "Fast WordPress Hosting");
+  assert.deepEqual(seo.skippedLevels, ["H1 → H3"]);
+  assert.equal(seo.links.internal, 1);
+  assert.equal(seo.links.external, 1);
+  assert.equal(seo.links.nofollow, 1);
+  assert.equal(seo.images.missingAlt, 1);
+  assert.equal(seo.images.missingDimensions, 1);
+  assert.equal(seo.readingMinutes, 2);
+});
+
+test("analyzeTypographyAndColors converts rgb to hex, drops transparent, and dedupes fonts", () => {
+  assert.equal(rgbToHex("rgb(91, 33, 182)"), "#5b21b6");
+  assert.equal(rgbToHex("rgba(0, 0, 0, 0)"), "");
+  const out = analyzeTypographyAndColors({
+    fonts: [
+      { role: "H1", family: '"Plus Jakarta Sans", sans-serif', size: "48px", weight: "800" },
+      { role: "Body", family: "Inter, sans-serif", size: "16px", weight: "400" },
+    ],
+    colors: ["rgb(91, 33, 182)", "#5b21b6", "rgba(0, 0, 0, 0)", "rgb(253, 224, 71)"],
+  });
+  assert.deepEqual(out.fonts, [
+    { role: "H1", family: "Plus Jakarta Sans", size: "48px", weight: "800" },
+    { role: "Body", family: "Inter", size: "16px", weight: "400" },
+  ]);
+  assert.deepEqual(out.colors, ["#5b21b6", "#fde047"]);
+  assert.equal(formatCurlCommand('https://example.com/?a=1\n"bad'), 'curl -ILs "https://example.com/?a=1bad"');
+});
+
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {
   const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
-  assert.equal(chromeManifest.version, "1.3.0");
+  assert.equal(chromeManifest.version, "1.4.0");
   assert.ok(chromeManifest.description.length <= 112);
-  assert.deepEqual(chromeManifest.permissions, ["activeTab", "scripting", "storage"]);
+  assert.deepEqual(chromeManifest.permissions, ["activeTab", "scripting", "storage", "browsingData", "cookies"]);
 
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
-  assert.equal(ffManifest.version, "1.3.0");
+  assert.equal(ffManifest.version, "1.4.0");
   assert.equal(ffManifest.browser_specific_settings.gecko.id, "site-inspector@changemyhost.com");
   assert.equal(ffManifest.browser_specific_settings.gecko.strict_min_version, "140.0");
   assert.equal(ffManifest.browser_specific_settings.gecko_android.strict_min_version, "142.0");

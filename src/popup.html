@@ -16,7 +16,7 @@
       >
         change<span class="brand-accent">my</span>host
       </a>
-      <span class="pill">Site Inspector v1.3</span>
+      <span class="pill">Site Inspector v1.4</span>
     </header>
 
     <main class="container">
@@ -65,6 +65,12 @@
           </div>
         </div>
 
+        <div class="dev-bar" role="toolbar" aria-label="Quick developer tools">
+          <button id="clear-site-btn" type="button" class="dev-btn" title="Clear cookies, storage & cache for this site and reload">Clear site data</button>
+          <button id="hover-inspect-btn" type="button" class="dev-btn" title="Hover any element on the page to inspect font & hex color">Inspect font/color</button>
+          <button id="copy-curl-btn" type="button" class="dev-btn" title="Copy curl -ILs command for this URL">Copy curl</button>
+        </div>
+
         <div class="tab-bar" role="tablist" aria-label="Inspector sections">
           <button
             id="tab-overview"
@@ -87,6 +93,17 @@
             data-tab="stack"
           >
             Stack
+          </button>
+          <button
+            id="tab-seo"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-seo"
+            data-tab="seo"
+          >
+            SEO
           </button>
           <button
             id="tab-security"
@@ -149,14 +166,46 @@
             </div>
             <div id="tracking-chips" class="stack-chips"></div>
             <div id="consent-row" class="consent-row hidden"></div>
-            <div id="datalayer-events" class="stack-chips hidden"></div>
+            <div id="datalayer-events" class="dl-list hidden"></div>
             <ul id="tracking-qa-list" class="sec-list hidden"></ul>
           </div>
+
+          <div class="sec-card">
+            <h2 class="sec-title">Fonts &amp; colors</h2>
+            <ul id="fonts-list" class="sec-list"></ul>
+            <div id="color-swatches" class="stack-chips swatches-row"></div>
+          </div>
+        </div>
+
+        <div id="panel-seo" class="hidden" role="tabpanel" aria-labelledby="tab-seo">
+          <p id="seo-tab-note" class="note hidden"></p>
+
+          <div class="overlay-bar" role="group" aria-label="Live page overlays">
+            <button id="overlay-headings-btn" type="button" class="overlay-btn" data-overlay="headings">Headings</button>
+            <button id="overlay-alt-btn" type="button" class="overlay-btn" data-overlay="missing-alt">Missing alt</button>
+            <button id="overlay-nofollow-btn" type="button" class="overlay-btn" data-overlay="nofollow">Nofollow</button>
+          </div>
+
+          <div id="serp-card" class="sec-card serp-card hidden">
+            <h2 class="sec-title">SERP preview</h2>
+            <p id="serp-url" class="serp-url"></p>
+            <p id="serp-title" class="serp-title"></p>
+            <p id="serp-desc" class="serp-desc"></p>
+          </div>
+
+          <div id="seo-stats" class="seo-stats-grid hidden"></div>
 
           <div class="sec-card">
             <h2 class="sec-title">Launch guardrails</h2>
             <ul id="guardrail-list" class="sec-list"></ul>
           </div>
+
+          <details id="headings-outline-card" class="sec-card hidden">
+            <summary class="history-summary">
+              <span id="heading-outline-title" class="sec-title">Heading outline (0)</span>
+            </summary>
+            <ul id="heading-outline-list" class="sec-list outline-list"></ul>
+          </details>
 
           <div class="sec-card">
             <h2 class="sec-title">Schema &amp; social</h2>
@@ -165,6 +214,18 @@
         </div>
 
         <div id="panel-security" class="hidden" role="tabpanel" aria-labelledby="tab-security">
+          <div class="sec-card">
+            <div class="sec-card-head">
+              <h2 class="sec-title">Live HTTP headers &amp; cache</h2>
+              <span id="cache-status-pill" class="badge hidden"></span>
+            </div>
+            <ul id="live-headers-list" class="sec-list"></ul>
+            <details id="all-headers-details" class="all-headers-details hidden">
+              <summary class="mini-btn">All raw headers</summary>
+              <ul id="all-headers-list" class="sec-list outline-list"></ul>
+            </details>
+          </div>
+
           <div class="sec-card">
             <h2 class="sec-title">HTTP redirect chain</h2>
             <ul id="redirect-list" class="sec-list"></ul>
