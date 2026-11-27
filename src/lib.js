@@ -294,10 +294,223 @@ export function buildSecurityChecks(report, liveTabInfo = null) {
   };
 }
 
+function addUnique(list, value) {
+  if (value && !list.includes(value)) list.push(value);
+}
+
+/**
+ * Detects frontend frameworks, CMS platforms, analytics/pixels, and common SaaS integrations
+ * from a live page DOM snapshot without fetching any external third-party hosts.
+ */
+export function detectTechAndPixels(snapshot = {}) {
+  const urls = Array.isArray(snapshot?.urls) ? snapshot.urls : [];
+  const globals = new Set(Array.isArray(snapshot?.globals) ? snapshot.globals : []);
+  const hints = new Set(Array.isArray(snapshot?.htmlHints) ? snapshot.htmlHints : []);
+  const gen = String(snapshot?.metaGenerator || "").toLowerCase();
+  const joined = urls.join("\n");
+
+  const frameworks = [];
+  const analytics = [];
+  const services = [];
+
+  if (globals.has("__NEXT_DATA__") || /\/_next\/static\//i.test(joined) || hints.has("next")) addUnique(frameworks, "Next.js");
+  if (globals.has("__NUXT__") || /\/_nuxt\//i.test(joined)) addUnique(frameworks, "Nuxt");
+  if (/astro/i.test(gen) || /\/_astro\//i.test(joined) || hints.has("astro")) addUnique(frameworks, "Astro");
+  if (globals.has("__remixContext")) addUnique(frameworks, "Remix");
+  if (globals.has("React") || hints.has("react") || frameworks.includes("Next.js") || frameworks.includes("Remix")) addUnique(frameworks, "React");
+  if (globals.has("Vue") || hints.has("vue") || frameworks.includes("Nuxt")) addUnique(frameworks, "Vue");
+  if (hints.has("svelte") || /svelte/i.test(joined)) addUnique(frameworks, "Svelte");
+  if (hints.has("ng") || globals.has("ng")) addUnique(frameworks, "Angular");
+  if (/wordpress/i.test(gen) || /\/wp-content\//i.test(joined) || /\/wp-includes\//i.test(joined)) addUnique(frameworks, "WordPress");
+  if (/woocommerce/i.test(gen) || /\/wp-content\/plugins\/woocommerce\//i.test(joined) || hints.has("woocommerce")) addUnique(frameworks, "WooCommerce");
+  if (globals.has("Shopify") || /cdn\.shopify\.com/i.test(joined)) addUnique(frameworks, "Shopify");
+  if (/webflow/i.test(gen) || hints.has("webflow") || /website-files\.com/i.test(joined)) addUnique(frameworks, "Webflow");
+  if (/wix\.com/i.test(gen) || /static\.wixstatic\.com/i.test(joined)) addUnique(frameworks, "Wix");
+  if (/squarespace/i.test(gen) || /squarespace\.com/i.test(joined)) addUnique(frameworks, "Squarespace");
+  if (hints.has("tailwind") || /tailwind/i.test(joined)) addUnique(frameworks, "Tailwind CSS");
+  if (hints.has("bootstrap") || /bootstrap(\.min)?\.(css|js)/i.test(joined)) addUnique(frameworks, "Bootstrap");
+  if (globals.has("jQuery") || /jquery([.-]\d|\b)/i.test(joined)) addUnique(frameworks, "jQuery");
+
+  const gtmMatch = joined.match(/GTM-[A-Z0-9]{4,10}/);
+  if (gtmMatch || /googletagmanager\.com\/gtm\.js/i.test(joined) || globals.has("google_tag_manager")) {
+    addUnique(analytics, gtmMatch ? `Google Tag Manager (${gtmMatch[0]})` : "Google Tag Manager");
+  }
+  const ga4Match = joined.match(/\bG-[A-Z0-9]{6,12}\b/);
+  if (ga4Match || /googletagmanager\.com\/gtag\/js|google-analytics\.com/i.test(joined)) {
+    addUnique(analytics, ga4Match ? `GA4 (${ga4Match[0]})` : "GA4");
+  }
+  if (/connect\.facebook\.net\/.*fbevents\.js/i.test(joined) || globals.has("fbq")) addUnique(analytics, "Meta Pixel");
+  if (/posthog\.com|i\.posthog\.com/i.test(joined) || globals.has("posthog")) addUnique(analytics, "PostHog");
+  if (/plausible\.io\/js\//i.test(joined) || globals.has("plausible")) addUnique(analytics, "Plausible");
+  if (/cdn\.usefathom\.com/i.test(joined) || globals.has("fathom")) addUnique(analytics, "Fathom");
+  if (/static\.hotjar\.com/i.test(joined) || globals.has("hj")) addUnique(analytics, "Hotjar");
+  if (/clarity\.ms\/tag\//i.test(joined) || globals.has("clarity")) addUnique(analytics, "Microsoft Clarity");
+  if (/cdn\.segment\.com/i.test(joined) || globals.has("analytics")) addUnique(analytics, "Segment");
+  if (/cdn\.mxpnl\.com|mixpanel/i.test(joined) || globals.has("mixpanel")) addUnique(analytics, "Mixpanel");
+
+  if (/js\.stripe\.com/i.test(joined) || globals.has("Stripe")) addUnique(services, "Stripe");
+  if (/challenges\.cloudflare\.com\/turnstile/i.test(joined) || globals.has("turnstile")) addUnique(services, "Cloudflare Turnstile");
+  if (/google\.com\/recaptcha|gstatic\.com\/recaptcha/i.test(joined) || globals.has("grecaptcha")) addUnique(services, "reCAPTCHA");
+  if (/js\.hs-scripts\.com|hsforms\.net/i.test(joined)) addUnique(services, "HubSpot");
+  if (/widget\.intercom\.io/i.test(joined) || globals.has("Intercom")) addUnique(services, "Intercom");
+  if (/static\.klaviyo\.com/i.test(joined) || globals.has("klaviyo")) addUnique(services, "Klaviyo");
+  if (/browser\.sentry-cdn\.com|sentry\.io/i.test(joined) || globals.has("__SENTRY__")) addUnique(services, "Sentry");
+  if (/client\.crisp\.chat/i.test(joined) || globals.has("$crisp")) addUnique(services, "Crisp");
+  if (/assets\.calendly\.com/i.test(joined) || globals.has("Calendly")) addUnique(services, "Calendly");
+  if (/app\.cal\.com|cal\.com\/embed/i.test(joined) || globals.has("Cal")) addUnique(services, "Cal.com");
+
+  return { frameworks, analytics, services };
+}
+
+function robotsBlocksAll(text) {
+  if (!text || typeof text !== "string") return false;
+  let inStar = false;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const ua = line.match(/^user-agent\s*:\s*(.+)$/i);
+    if (ua) {
+      inStar = ua[1].trim() === "*";
+      continue;
+    }
+    if (inStar && /^disallow\s*:\s*\/\s*$/i.test(line)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeUrlTarget(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    const path = u.pathname.replace(/\/+$/, "") || "/";
+    return `${host}${path}`;
+  } catch {
+    return "";
+  }
+}
+
+function collectSchemaTypes(node, out) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectSchemaTypes(item, out);
+    return;
+  }
+  const typeVal = node["@type"];
+  if (typeof typeVal === "string") addUnique(out, typeVal);
+  else if (Array.isArray(typeVal)) {
+    for (const t of typeVal) if (typeof t === "string") addUnique(out, t);
+  }
+  if (Array.isArray(node["@graph"])) collectSchemaTypes(node["@graph"], out);
+}
+
+/**
+ * Evaluates SEO/launch guardrails, robots.txt/sitemap/llms.txt files, JSON-LD schema, and OG tags.
+ */
+export function analyzeSiteAudit(snapshot = {}, siteFiles = {}) {
+  const guardrails = [];
+  const criticalTraps = [];
+
+  const robotsMeta = String(snapshot?.robots || "").toLowerCase();
+  if (robotsMeta.includes("noindex")) {
+    guardrails.push({ id: "indexability", label: "Indexability", status: "risk", detail: "Meta robots has noindex" });
+    criticalTraps.push("Meta robots contains noindex — search engines cannot index this page.");
+  } else if (robotsMeta.includes("nofollow")) {
+    guardrails.push({ id: "indexability", label: "Indexability", status: "warn", detail: "Meta robots has nofollow" });
+  } else {
+    guardrails.push({ id: "indexability", label: "Indexability", status: "ok", detail: "Indexable" });
+  }
+
+  const robotsStatus = siteFiles?.robotsTxt?.status;
+  const robotsText = siteFiles?.robotsTxt?.text || "";
+  if (robotsStatus === 200 && robotsBlocksAll(robotsText)) {
+    guardrails.push({ id: "robots-txt", label: "robots.txt", status: "risk", detail: "Blocks all (Disallow: /)" });
+    criticalTraps.push("robots.txt blocks all crawlers (User-agent: * / Disallow: /) — remove before launch.");
+  } else if (robotsStatus === 200) {
+    guardrails.push({ id: "robots-txt", label: "robots.txt", status: "ok", detail: "200 OK" });
+  } else {
+    guardrails.push({ id: "robots-txt", label: "robots.txt", status: "warn", detail: robotsStatus ? `HTTP ${robotsStatus}` : "Unavailable" });
+  }
+
+  const pageNorm = normalizeUrlTarget(snapshot?.url);
+  const canonRaw = String(snapshot?.canonical || "").trim();
+  const canonNorm = canonRaw ? normalizeUrlTarget(canonRaw) : "";
+  if (!canonRaw) {
+    guardrails.push({ id: "canonical", label: "Canonical", status: "warn", detail: "Missing canonical link" });
+  } else if (pageNorm && canonNorm && pageNorm !== canonNorm) {
+    guardrails.push({ id: "canonical", label: "Canonical", status: "warn", detail: "Points to different URL" });
+  } else {
+    guardrails.push({ id: "canonical", label: "Canonical", status: "ok", detail: "Self-referencing" });
+  }
+
+  const sitemapStatus = siteFiles?.sitemapXml?.status;
+  guardrails.push({
+    id: "sitemap-xml",
+    label: "sitemap.xml",
+    status: sitemapStatus === 200 ? "ok" : "warn",
+    detail: sitemapStatus === 200 ? "200 OK" : `Missing (${sitemapStatus || "n/a"})`,
+  });
+
+  const llmsStatus = siteFiles?.llmsTxt?.status;
+  guardrails.push({
+    id: "llms-txt",
+    label: "llms.txt",
+    status: llmsStatus === 200 ? "ok" : "warn",
+    detail: llmsStatus === 200 ? "200 OK" : "Not found",
+  });
+
+  const titleLen = String(snapshot?.title || "").trim().length;
+  guardrails.push({
+    id: "title",
+    label: "Title tag",
+    status: titleLen >= 30 && titleLen <= 65 ? "ok" : "warn",
+    detail: titleLen === 0 ? "Missing title" : titleLen >= 30 && titleLen <= 65 ? `${titleLen} chars` : `${titleLen} chars (aim 30–65)`,
+  });
+
+  const descLen = String(snapshot?.description || "").trim().length;
+  guardrails.push({
+    id: "meta-desc",
+    label: "Meta description",
+    status: descLen >= 70 && descLen <= 160 ? "ok" : "warn",
+    detail: descLen === 0 ? "Missing description" : descLen >= 70 && descLen <= 160 ? `${descLen} chars` : `${descLen} chars (aim 70–160)`,
+  });
+
+  const h1Count = Number(snapshot?.h1Count ?? 0);
+  guardrails.push({
+    id: "h1",
+    label: "H1 heading",
+    status: h1Count === 1 ? "ok" : "warn",
+    detail: h1Count === 1 ? "1 H1" : h1Count === 0 ? "Missing H1" : `${h1Count} H1 tags`,
+  });
+
+  const schemaTypes = [];
+  let invalidJsonLdCount = 0;
+  for (const raw of Array.isArray(snapshot?.jsonLdRaw) ? snapshot.jsonLdRaw : []) {
+    try {
+      collectSchemaTypes(JSON.parse(raw), schemaTypes);
+    } catch {
+      invalidJsonLdCount += 1;
+    }
+  }
+
+  return {
+    guardrails,
+    schemaTypes,
+    invalidJsonLdCount,
+    social: {
+      ogTitle: Boolean(String(snapshot?.ogTitle || "").trim()),
+      ogImage: Boolean(String(snapshot?.ogImage || "").trim()),
+    },
+    criticalTraps,
+  };
+}
+
 /**
  * Computes actionable pre-migration risk alerts from a lookup report.
  */
-export function computeRiskAlerts(report, now = new Date()) {
+export function computeRiskAlerts(report, now = new Date(), liveTabInfo = null) {
   if (!report || typeof report !== "object") return [];
   const alerts = [];
   const emailName = report.email?.name || "";
@@ -375,6 +588,10 @@ export function computeRiskAlerts(report, now = new Date()) {
         text: "HTTP does not redirect to HTTPS.",
       });
     }
+  }
+
+  for (const text of liveTabInfo?.audit?.criticalTraps ?? []) {
+    alerts.push({ id: "launch-trap", tone: "warn", text });
   }
 
   return alerts;
@@ -568,7 +785,18 @@ export function formatPlainTextReport(report, liveTabInfo = null) {
     const passed = sec.headers.filter((h) => h.ok).length;
     lines.push(`Security headers: ${passed}/${sec.headers.length} enabled`);
   }
-  const alerts = computeRiskAlerts(report);
+  const stack = liveTabInfo?.stack;
+  if (stack) {
+    const allTech = [...stack.frameworks, ...stack.analytics, ...stack.services];
+    if (allTech.length) lines.push(`Tech & pixels: ${allTech.join(", ")}`);
+  }
+  const audit = liveTabInfo?.audit;
+  if (audit) {
+    const okCount = audit.guardrails.filter((g) => g.status === "ok").length;
+    lines.push(`Launch guardrails: ${okCount}/${audit.guardrails.length} passed`);
+    if (audit.schemaTypes.length) lines.push(`JSON-LD schema: ${audit.schemaTypes.join(", ")}`);
+  }
+  const alerts = computeRiskAlerts(report, new Date(), liveTabInfo);
   if (alerts.length) {
     lines.push("");
     lines.push("Pre-migration checks:");
@@ -601,7 +829,26 @@ export function formatMarkdownReport(report, liveTabInfo = null) {
     const summary = sec.headers.map((h) => `${h.label} ${h.ok ? "✓" : "✗"}`).join(" · ");
     lines.push(`| Security headers | ${sec.headers.filter((h) => h.ok).length}/${sec.headers.length} | ${summary} |`);
   }
-  const alerts = computeRiskAlerts(report);
+  const stack = liveTabInfo?.stack;
+  if (stack) {
+    const allTech = [...stack.frameworks, ...stack.analytics, ...stack.services];
+    if (allTech.length) {
+      lines.push(`| Tech & pixels | ${allTech.length} detected | ${allTech.join(", ").replace(/\|/g, "\\|")} |`);
+    }
+  }
+  const audit = liveTabInfo?.audit;
+  if (audit) {
+    const okCount = audit.guardrails.filter((g) => g.status === "ok").length;
+    const issues = audit.guardrails
+      .filter((g) => g.status !== "ok")
+      .map((g) => `${g.label}: ${g.detail}`)
+      .join(" · ");
+    lines.push(`| Launch guardrails | ${okCount}/${audit.guardrails.length} passed | ${(issues || "All checks passed").replace(/\|/g, "\\|")} |`);
+    if (audit.schemaTypes.length) {
+      lines.push(`| JSON-LD schema | ${audit.schemaTypes.length} types | ${audit.schemaTypes.join(", ").replace(/\|/g, "\\|")} |`);
+    }
+  }
+  const alerts = computeRiskAlerts(report, new Date(), liveTabInfo);
   if (alerts.length) {
     lines.push("", "### Pre-migration flags");
     for (const a of alerts) lines.push(`- ${a.text}`);

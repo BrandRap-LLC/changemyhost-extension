@@ -16,7 +16,7 @@
       >
         change<span class="brand-accent">my</span>host
       </a>
-      <span class="pill">Site Inspector v1.2</span>
+      <span class="pill">Site Inspector v1.3</span>
     </header>
 
     <main class="container">
@@ -78,6 +78,17 @@
             Overview
           </button>
           <button
+            id="tab-stack"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-stack"
+            data-tab="stack"
+          >
+            Stack
+          </button>
+          <button
             id="tab-security"
             type="button"
             class="tab-btn"
@@ -120,6 +131,25 @@
             <a id="mxtoolbox-link" href="https://mxtoolbox.com/" target="_blank" rel="noopener noreferrer">
               MXToolbox ↗
             </a>
+          </div>
+        </div>
+
+        <div id="panel-stack" class="hidden" role="tabpanel" aria-labelledby="tab-stack">
+          <p id="stack-tab-note" class="note hidden"></p>
+
+          <div class="sec-card">
+            <h2 class="sec-title">Tech &amp; pixels</h2>
+            <div id="stack-chips" class="stack-chips"></div>
+          </div>
+
+          <div class="sec-card">
+            <h2 class="sec-title">Launch guardrails</h2>
+            <ul id="guardrail-list" class="sec-list"></ul>
+          </div>
+
+          <div class="sec-card">
+            <h2 class="sec-title">Schema &amp; social</h2>
+            <div id="schema-chips" class="stack-chips"></div>
           </div>
         </div>
 

@@ -4,10 +4,12 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  analyzeSiteAudit,
   buildRows,
   buildSecurityChecks,
   computeRiskAlerts,
   computeSiteGrade,
+  detectTechAndPixels,
   externalToolLinks,
   extractHostname,
   formatHistoryCsv,
@@ -244,15 +246,83 @@ test("upsertHistory dedupes & caps at 20, and formatHistoryCsv escapes cleanly",
   assert.match(csv, /site24\.com,"Host, ""Co"""/);
 });
 
+test("detectTechAndPixels finds frameworks, analytics IDs, and SaaS services", () => {
+  const stack = detectTechAndPixels({
+    urls: [
+      "https://example.com/_next/static/chunks/main.js",
+      "https://www.googletagmanager.com/gtm.js?id=GTM-ABCD123",
+      "https://www.googletagmanager.com/gtag/js?id=G-XYZ98765",
+      "https://js.stripe.com/v3/",
+      "https://challenges.cloudflare.com/turnstile/v0/api.js",
+    ],
+    globals: ["__NEXT_DATA__", "posthog"],
+    htmlHints: ["tailwind"],
+    metaGenerator: "",
+  });
+  assert.deepEqual(stack.frameworks, ["Next.js", "React", "Tailwind CSS"]);
+  assert.deepEqual(stack.analytics, ["Google Tag Manager (GTM-ABCD123)", "GA4 (G-XYZ98765)", "PostHog"]);
+  assert.deepEqual(stack.services, ["Stripe", "Cloudflare Turnstile"]);
+});
+
+test("analyzeSiteAudit flags noindex and robots.txt Disallow:/ traps and parses JSON-LD", () => {
+  const audit = analyzeSiteAudit(
+    {
+      url: "https://example.com/pricing/",
+      title: "Short",
+      description: "Clean hosting migration with 24/7 WordPress support and managed backups for growing stores.",
+      canonical: "https://example.com/other/",
+      robots: "noindex, nofollow",
+      h1Count: 2,
+      ogTitle: "Pricing",
+      ogImage: "",
+      jsonLdRaw: [
+        '{"@context":"https://schema.org","@graph":[{"@type":"Organization"},{"@type":["WebPage","FAQPage"]}]}',
+        "{broken",
+      ],
+    },
+    {
+      robotsTxt: { status: 200, text: "User-agent: *\nDisallow: /\n" },
+      sitemapXml: { status: 200 },
+      llmsTxt: { status: 404 },
+    },
+  );
+  assert.equal(audit.criticalTraps.length, 2);
+  assert.deepEqual(audit.schemaTypes, ["Organization", "WebPage", "FAQPage"]);
+  assert.equal(audit.invalidJsonLdCount, 1);
+  assert.equal(audit.social.ogTitle, true);
+  assert.equal(audit.social.ogImage, false);
+  assert.equal(audit.guardrails.find((g) => g.id === "robots-txt")?.status, "risk");
+  assert.equal(audit.guardrails.find((g) => g.id === "indexability")?.status, "risk");
+  assert.equal(audit.guardrails.find((g) => g.id === "canonical")?.status, "warn");
+  assert.equal(audit.guardrails.find((g) => g.id === "llms-txt")?.status, "warn");
+
+  const alerts = computeRiskAlerts(
+    { domain: "example.com", speed: { ms: 120, https: true, redirectsToHttps: true } },
+    new Date(),
+    { audit },
+  );
+  assert.equal(alerts.filter((a) => a.id === "launch-trap").length, 2);
+
+  const md = formatMarkdownReport(
+    { domain: "example.com", speed: { ms: 120, https: true, redirectsToHttps: true } },
+    {
+      stack: { frameworks: ["Next.js"], analytics: ["PostHog"], services: ["Stripe"] },
+      audit,
+    },
+  );
+  assert.match(md, /\| Tech & pixels \| 3 detected \| Next\.js, PostHog, Stripe \|/);
+  assert.match(md, /\| JSON-LD schema \| 3 types \| Organization, WebPage, FAQPage \|/);
+});
+
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {
   const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
-  assert.equal(chromeManifest.version, "1.2.0");
+  assert.equal(chromeManifest.version, "1.3.0");
   assert.ok(chromeManifest.description.length <= 112);
   assert.deepEqual(chromeManifest.permissions, ["activeTab", "scripting", "storage"]);
 
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
-  assert.equal(ffManifest.version, "1.2.0");
+  assert.equal(ffManifest.version, "1.3.0");
   assert.equal(ffManifest.browser_specific_settings.gecko.id, "site-inspector@changemyhost.com");
   assert.equal(ffManifest.browser_specific_settings.gecko.strict_min_version, "140.0");
   assert.equal(ffManifest.browser_specific_settings.gecko_android.strict_min_version, "142.0");

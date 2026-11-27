@@ -1,8 +1,10 @@
 import {
+  analyzeSiteAudit,
   buildRows,
   buildSecurityChecks,
   computeRiskAlerts,
   computeSiteGrade,
+  detectTechAndPixels,
   externalToolLinks,
   extractHostname,
   formatHistoryCsv,
@@ -34,12 +36,17 @@ const gradePill = document.getElementById("grade-pill");
 const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
 const panels = {
   overview: document.getElementById("panel-overview"),
+  stack: document.getElementById("panel-stack"),
   security: document.getElementById("panel-security"),
   dns: document.getElementById("panel-dns"),
 };
 const riskAlerts = document.getElementById("risk-alerts");
 const unreachableNote = document.getElementById("unreachable-note");
 const reportRows = document.getElementById("report-rows");
+const stackTabNote = document.getElementById("stack-tab-note");
+const stackChips = document.getElementById("stack-chips");
+const guardrailList = document.getElementById("guardrail-list");
+const schemaChips = document.getElementById("schema-chips");
 const redirectList = document.getElementById("redirect-list");
 const headerChips = document.getElementById("header-chips");
 const exposureCard = document.getElementById("exposure-card");
@@ -209,17 +216,189 @@ async function scanActiveTabLiveInfo(targetDomain) {
     if (!tabId) return null;
     const res = await extApi.scripting.executeScript({
       target: { tabId },
-      func: () => ({
-        protocol: window.location.protocol,
-        urls: Array.from(document.querySelectorAll("script[src], link[href], img[src]"), (el) =>
+      func: async () => {
+        const attr = (sel, name) => document.querySelector(sel)?.getAttribute(name) || "";
+        const globals = [];
+        for (const key of [
+          "__NEXT_DATA__",
+          "__NUXT__",
+          "__remixContext",
+          "React",
+          "Vue",
+          "ng",
+          "Shopify",
+          "jQuery",
+          "google_tag_manager",
+          "fbq",
+          "posthog",
+          "plausible",
+          "fathom",
+          "hj",
+          "clarity",
+          "analytics",
+          "mixpanel",
+          "Stripe",
+          "turnstile",
+          "grecaptcha",
+          "Intercom",
+          "klaviyo",
+          "__SENTRY__",
+          "$crisp",
+          "Calendly",
+          "Cal",
+        ]) {
+          try {
+            if (Boolean(window[key])) globals.push(key);
+          } catch {
+            // Ignore getter errors.
+          }
+        }
+        const htmlHints = [];
+        if (document.getElementById("__next") || document.querySelector("script[src*='/_next/']")) htmlHints.push("next");
+        if (document.querySelector("[data-astro-cid], astro-island")) htmlHints.push("astro");
+        if (document.querySelector("[ng-version]")) htmlHints.push("ng");
+        if (document.querySelector("html[data-wf-domain]")) htmlHints.push("webflow");
+        if (document.body?.className?.includes("woocommerce")) htmlHints.push("woocommerce");
+        if (document.querySelector("link[href*='tailwind'], style[data-tailwind]")) htmlHints.push("tailwind");
+
+        const urls = Array.from(document.querySelectorAll("script[src], link[href], img[src]"), (el) =>
           el.getAttribute("src") || el.getAttribute("href") || "",
-        ),
-      }),
+        );
+        const inlineScripts = Array.from(
+          document.querySelectorAll("script:not([src])"),
+          (s) => s.textContent?.slice(0, 1200) || "",
+        ).join("\n");
+        for (const m of inlineScripts.match(/GTM-[A-Z0-9]{4,10}|\bG-[A-Z0-9]{6,12}\b/g) || []) {
+          urls.push(m);
+        }
+
+        const grab = async (path, readText = false) => {
+          try {
+            const r = await fetch(path, { signal: AbortSignal.timeout(2500), credentials: "omit" });
+            return { status: r.status, text: readText && r.ok ? (await r.text()).slice(0, 8192) : "" };
+          } catch {
+            return { status: 0, text: "" };
+          }
+        };
+        const [robotsTxt, sitemapXml, llmsTxt] = await Promise.all([
+          grab("/robots.txt", true),
+          grab("/sitemap.xml", false),
+          grab("/llms.txt", false),
+        ]);
+
+        return {
+          snapshot: {
+            url: window.location.href,
+            protocol: window.location.protocol,
+            urls,
+            metaGenerator: attr('meta[name="generator"]', "content"),
+            globals,
+            htmlHints,
+            title: document.title || "",
+            description: attr('meta[name="description"]', "content"),
+            canonical: document.querySelector('link[rel="canonical"]')?.href || "",
+            robots: attr('meta[name="robots"]', "content"),
+            h1Count: document.querySelectorAll("h1").length,
+            ogTitle: attr('meta[property="og:title"]', "content"),
+            ogImage: attr('meta[property="og:image"]', "content"),
+            jsonLdRaw: Array.from(document.querySelectorAll('script[type="application/ld+json"]'), (el) => el.textContent || ""),
+          },
+          siteFiles: { robotsTxt, sitemapXml, llmsTxt },
+        };
+      },
     });
     const payload = res?.[0]?.result;
-    return parseWpAssetsFromUrls(payload?.urls, payload?.protocol);
+    if (!payload?.snapshot) return null;
+    return {
+      ...parseWpAssetsFromUrls(payload.snapshot.urls, payload.snapshot.protocol),
+      stack: detectTechAndPixels(payload.snapshot),
+      audit: analyzeSiteAudit(payload.snapshot, payload.siteFiles),
+    };
   } catch {
     return null;
+  }
+}
+
+function addChip(container, text, cls = "") {
+  const chip = document.createElement("span");
+  chip.className = `stack-chip ${cls}`.trim();
+  chip.textContent = text;
+  container.appendChild(chip);
+}
+
+function renderStackTab(report, liveTabInfo) {
+  clearNode(stackChips);
+  clearNode(guardrailList);
+  clearNode(schemaChips);
+
+  const hasLive = Boolean(liveTabInfo?.stack && liveTabInfo?.audit);
+  if (!hasLive) {
+    stackTabNote.textContent = `Open ${report?.domain || "this site"} in the active tab and re-run to inspect live pixels, DOM guardrails, robots.txt, and llms.txt.`;
+    stackTabNote.classList.remove("hidden");
+  } else {
+    stackTabNote.classList.add("hidden");
+  }
+
+  if (hasLive) {
+    for (const fw of liveTabInfo.stack.frameworks) addChip(stackChips, fw);
+    for (const an of liveTabInfo.stack.analytics) addChip(stackChips, an, "stack-chip-analytics");
+    for (const sv of liveTabInfo.stack.services) addChip(stackChips, sv, "stack-chip-service");
+  } else if (report?.build?.name) {
+    addChip(stackChips, report.build.version ? `${report.build.name} ${report.build.version}` : report.build.name);
+    for (const addon of report.build.addons || []) addChip(stackChips, addon, "stack-chip-service");
+  }
+
+  if (!stackChips.childElementCount) {
+    const empty = document.createElement("p");
+    empty.className = "sec-muted";
+    empty.textContent = "No frameworks or tracking pixels detected.";
+    stackChips.appendChild(empty);
+  }
+
+  if (hasLive) {
+    for (const item of liveTabInfo.audit.guardrails) {
+      const li = document.createElement("li");
+      li.className = "sec-row";
+
+      const left = document.createElement("span");
+      left.textContent = `${item.label} — ${item.detail}`;
+
+      const badge = document.createElement("span");
+      const tone = item.status === "ok" ? "tone-fast" : item.status === "risk" ? "tone-slow" : "tone-ok";
+      badge.className = `badge ${tone}`;
+      badge.textContent = item.status === "ok" ? "Pass" : item.status === "risk" ? "Trap" : "Warn";
+
+      li.appendChild(left);
+      li.appendChild(badge);
+      guardrailList.appendChild(li);
+    }
+
+    for (const typeName of liveTabInfo.audit.schemaTypes) {
+      addChip(schemaChips, `@${typeName}`);
+    }
+    if (liveTabInfo.audit.invalidJsonLdCount > 0) {
+      addChip(schemaChips, `Invalid JSON-LD (${liveTabInfo.audit.invalidJsonLdCount})`, "header-chip is-miss");
+    }
+    addChip(
+      schemaChips,
+      liveTabInfo.audit.social.ogTitle ? "✓ og:title" : "✗ og:title",
+      liveTabInfo.audit.social.ogTitle ? "header-chip is-ok" : "header-chip is-miss",
+    );
+    addChip(
+      schemaChips,
+      liveTabInfo.audit.social.ogImage ? "✓ og:image" : "✗ og:image",
+      liveTabInfo.audit.social.ogImage ? "header-chip is-ok" : "header-chip is-miss",
+    );
+  } else {
+    const li = document.createElement("li");
+    li.className = "sec-muted";
+    li.textContent = "Active tab required for live robots.txt, canonical, H1, sitemap.xml, and llms.txt checks.";
+    guardrailList.appendChild(li);
+
+    const schemaEmpty = document.createElement("p");
+    schemaEmpty.className = "sec-muted";
+    schemaEmpty.textContent = "Open site in active tab to inspect JSON-LD & Open Graph tags.";
+    schemaChips.appendChild(schemaEmpty);
   }
 }
 
@@ -396,7 +575,7 @@ function renderReport(report, liveTabInfo = null) {
   updateTabBadge(report.domain, gradeInfo);
 
   clearNode(riskAlerts);
-  const alerts = computeRiskAlerts(report);
+  const alerts = computeRiskAlerts(report, new Date(), liveTabInfo);
   for (const alert of alerts) {
     const li = document.createElement("li");
     li.className = alert.tone === "info" ? "risk-alert risk-alert-info" : "risk-alert";
@@ -445,6 +624,7 @@ function renderReport(report, liveTabInfo = null) {
     reportRows.appendChild(item);
   }
 
+  renderStackTab(report, liveTabInfo);
   renderSecurityTab(report, liveTabInfo);
 
   const extLinks = externalToolLinks(report.domain);

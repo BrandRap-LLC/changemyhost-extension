@@ -45,8 +45,10 @@
 body {
   margin: 0;
   width: 390px;
+  max-width: 100%;
   min-height: 220px;
   max-height: 580px;
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--bg);
   color: var(--ink);
@@ -272,7 +274,7 @@ body {
 
 .tab-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
   margin-top: 10px;
   padding: 3px;
@@ -282,12 +284,12 @@ body {
 }
 
 .tab-btn {
-  padding: 5px 8px;
+  padding: 5px 6px;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -505,6 +507,36 @@ body {
   border-color: #f87171;
   background: #fee2e2;
   color: #991b1b;
+}
+
+.stack-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.stack-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.stack-chip-analytics {
+  border-color: #93c5fd;
+  background: var(--info-bg);
+  color: var(--info-ink);
+}
+
+.stack-chip-service {
+  border-color: #c4b5fd;
+  background: #f5f3ff;
+  color: #5b21b6;
 }
 
 .dns-toolbar {
