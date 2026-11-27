@@ -248,6 +248,7 @@ test("build artifacts exist and manifests are valid for Chrome, Firefox, and Saf
   const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
   assert.equal(chromeManifest.version, "1.2.0");
+  assert.ok(chromeManifest.description.length <= 112);
   assert.deepEqual(chromeManifest.permissions, ["activeTab", "scripting", "storage"]);
 
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));

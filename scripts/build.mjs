@@ -112,8 +112,24 @@ const xcproj = readFileSync(xcprojPath, "utf8")
   .replaceAll(
     '"MARKETING_VERSION": "1.0"',
     `"MARKETING_VERSION": "${baseManifest.version}"`,
+  )
+  .replaceAll(
+    '"CODE_SIGN_STYLE": "Automatic",',
+    '"CODE_SIGN_STYLE": "Automatic",\n        "DEVELOPMENT_TEAM": "3YL64932WU",',
   );
 writeFileSync(xcprojPath, xcproj);
+
+const appInfoPlistPath = join(
+  SAFARI,
+  "Change My Host Inspector",
+  "Change My Host Inspector",
+  "Info.plist",
+);
+const appInfoPlist = readFileSync(appInfoPlistPath, "utf8").replace(
+  "</dict>",
+  `\t<key>LSApplicationCategoryType</key>\n\t<string>public.app-category.developer-tools</string>\n\t<key>ITSAppUsesNonExemptEncryption</key>\n\t<false/>\n</dict>`,
+);
+writeFileSync(appInfoPlistPath, appInfoPlist);
 
 const safariResDir = join(
   SAFARI,

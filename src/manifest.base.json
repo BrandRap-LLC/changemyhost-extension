@@ -3,7 +3,7 @@
   "name": "Change My Host — Site & Host Inspector",
   "short_name": "Change My Host",
   "version": "1.2.0",
-  "description": "One-click site A–F grade, web host, redirect & security headers, 5-network DNS propagation, email SPF/DMARC, WP plugins, and TTFB speed.",
+  "description": "Instant site A–F grade, real web host, DNS propagation, SPF/DMARC, security headers, CMS & TTFB speed.",
   "homepage_url": "https://changemyhost.com/tools/",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["https://changemyhost.com/*"],
