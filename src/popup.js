@@ -1,5 +1,6 @@
 import {
   analyzeSiteAudit,
+  analyzeTracking,
   buildRows,
   buildSecurityChecks,
   computeRiskAlerts,
@@ -45,6 +46,11 @@ const unreachableNote = document.getElementById("unreachable-note");
 const reportRows = document.getElementById("report-rows");
 const stackTabNote = document.getElementById("stack-tab-note");
 const stackChips = document.getElementById("stack-chips");
+const copyDataLayerBtn = document.getElementById("copy-datalayer-btn");
+const trackingChips = document.getElementById("tracking-chips");
+const consentRow = document.getElementById("consent-row");
+const datalayerEvents = document.getElementById("datalayer-events");
+const trackingQaList = document.getElementById("tracking-qa-list");
 const guardrailList = document.getElementById("guardrail-list");
 const schemaChips = document.getElementById("schema-chips");
 const redirectList = document.getElementById("redirect-list");
@@ -214,105 +220,185 @@ async function scanActiveTabLiveInfo(targetDomain) {
     const tabs = await extApi.tabs.query({ active: true, currentWindow: true });
     const tabId = tabs?.[0]?.id;
     if (!tabId) return null;
-    const res = await extApi.scripting.executeScript({
-      target: { tabId },
-      func: async () => {
-        const attr = (sel, name) => document.querySelector(sel)?.getAttribute(name) || "";
-        const globals = [];
-        for (const key of [
-          "__NEXT_DATA__",
-          "__NUXT__",
-          "__remixContext",
-          "React",
-          "Vue",
-          "ng",
-          "Shopify",
-          "jQuery",
-          "google_tag_manager",
-          "fbq",
-          "posthog",
-          "plausible",
-          "fathom",
-          "hj",
-          "clarity",
-          "analytics",
-          "mixpanel",
-          "Stripe",
-          "turnstile",
-          "grecaptcha",
-          "Intercom",
-          "klaviyo",
-          "__SENTRY__",
-          "$crisp",
-          "Calendly",
-          "Cal",
-        ]) {
-          try {
-            if (Boolean(window[key])) globals.push(key);
-          } catch {
-            // Ignore getter errors.
-          }
+
+    const mainCollector = async () => {
+      const attr = (sel, name) => document.querySelector(sel)?.getAttribute(name) || "";
+      const safe = (fn, fallback) => {
+        try {
+          return fn();
+        } catch {
+          return fallback;
         }
-        const htmlHints = [];
-        if (document.getElementById("__next") || document.querySelector("script[src*='/_next/']")) htmlHints.push("next");
-        if (document.querySelector("[data-astro-cid], astro-island")) htmlHints.push("astro");
-        if (document.querySelector("[ng-version]")) htmlHints.push("ng");
-        if (document.querySelector("html[data-wf-domain]")) htmlHints.push("webflow");
-        if (document.body?.className?.includes("woocommerce")) htmlHints.push("woocommerce");
-        if (document.querySelector("link[href*='tailwind'], style[data-tailwind]")) htmlHints.push("tailwind");
+      };
+      const sanitize = (val, depth = 0, seen = new WeakSet()) => {
+        if (val === null || val === undefined) return val ?? null;
+        if (typeof val === "string") return val.length > 500 ? `${val.slice(0, 500)}…` : val;
+        if (typeof val === "number" || typeof val === "boolean") return val;
+        if (typeof val === "function") return "[Function]";
+        if (typeof val !== "object") return String(val);
+        if (typeof Node !== "undefined" && val instanceof Node) return `[${val.nodeName}]`;
+        if (seen.has(val)) return "[Circular]";
+        if (depth >= 4) return Array.isArray(val) ? "[Array]" : "[Object]";
+        seen.add(val);
+        if (Array.isArray(val)) return val.slice(0, 25).map((item) => sanitize(item, depth + 1, seen));
+        const out = {};
+        const keys = Object.keys(val).slice(0, 30);
+        for (const k of keys) out[k] = sanitize(val[k], depth + 1, seen);
+        return out;
+      };
 
-        const urls = Array.from(document.querySelectorAll("script[src], link[href], img[src]"), (el) =>
-          el.getAttribute("src") || el.getAttribute("href") || "",
-        );
-        const inlineScripts = Array.from(
-          document.querySelectorAll("script:not([src])"),
-          (s) => s.textContent?.slice(0, 1200) || "",
-        ).join("\n");
-        for (const m of inlineScripts.match(/GTM-[A-Z0-9]{4,10}|\bG-[A-Z0-9]{6,12}\b/g) || []) {
-          urls.push(m);
-        }
+      const globals = [];
+      for (const key of [
+        "__NEXT_DATA__",
+        "__NUXT__",
+        "__remixContext",
+        "React",
+        "Vue",
+        "ng",
+        "Shopify",
+        "jQuery",
+        "google_tag_manager",
+        "fbq",
+        "posthog",
+        "plausible",
+        "fathom",
+        "hj",
+        "clarity",
+        "analytics",
+        "mixpanel",
+        "Stripe",
+        "turnstile",
+        "grecaptcha",
+        "Intercom",
+        "klaviyo",
+        "__SENTRY__",
+        "$crisp",
+        "Calendly",
+        "Cal",
+      ]) {
+        if (safe(() => Boolean(window[key]), false)) globals.push(key);
+      }
 
-        const grab = async (path, readText = false) => {
-          try {
-            const r = await fetch(path, { signal: AbortSignal.timeout(2500), credentials: "omit" });
-            return { status: r.status, text: readText && r.ok ? (await r.text()).slice(0, 8192) : "" };
-          } catch {
-            return { status: 0, text: "" };
+      const htmlHints = [];
+      if (document.getElementById("__next") || document.querySelector("script[src*='/_next/']")) htmlHints.push("next");
+      if (document.querySelector("[data-astro-cid], astro-island")) htmlHints.push("astro");
+      if (document.querySelector("[ng-version]")) htmlHints.push("ng");
+      if (document.querySelector("html[data-wf-domain]")) htmlHints.push("webflow");
+      if (document.body?.className?.includes("woocommerce")) htmlHints.push("woocommerce");
+      if (document.querySelector("link[href*='tailwind'], style[data-tailwind]")) htmlHints.push("tailwind");
+
+      const scriptEls = Array.from(document.querySelectorAll("script[src]"));
+      const gtmScriptUrls = scriptEls
+        .map((s) => s.src || s.getAttribute("src") || "")
+        .filter((u) => /gtm\.js/i.test(u));
+
+      const urls = Array.from(document.querySelectorAll("script[src], link[href], img[src]"), (el) =>
+        el.src || el.href || el.getAttribute("src") || el.getAttribute("href") || "",
+      );
+      const resourceUrls = safe(
+        () => performance.getEntriesByType("resource").map((e) => e.name).slice(0, 300),
+        [],
+      );
+      const inlineText = Array.from(document.querySelectorAll("script:not([src])"), (s) => s.textContent || "")
+        .join("\n")
+        .slice(0, 40000);
+
+      for (const m of inlineText.match(/\bGTM-[A-Z0-9]{4,12}\b|\bG-[A-Z0-9]{6,12}\b/g) || []) {
+        urls.push(m);
+      }
+
+      const runtime = {
+        gtmIds: safe(
+          () => Object.keys(window.google_tag_manager || {}).filter((k) => /^(GTM|G|AW|DC)-/.test(k)),
+          [],
+        ),
+        metaPixelIds: safe(() => (window.fbq?.getState?.()?.pixels || []).map((p) => String(p.id)), []),
+        tiktokIds: safe(() => Object.keys(window.ttq?._i || {}), []),
+        linkedinIds: safe(() => {
+          const out = [];
+          if (window._linkedin_partner_id) out.push(String(window._linkedin_partner_id));
+          if (Array.isArray(window._linkedin_data_partner_ids)) {
+            for (const x of window._linkedin_data_partner_ids) out.push(String(x));
           }
-        };
-        const [robotsTxt, sitemapXml, llmsTxt] = await Promise.all([
-          grab("/robots.txt", true),
-          grab("/sitemap.xml", false),
-          grab("/llms.txt", false),
-        ]);
+          return out;
+        }, []),
+        pinterestIds: safe(() => (window.pintrk?.tagId ? [String(window.pintrk.tagId)] : []), []),
+        cmps: safe(() => {
+          const list = [];
+          if (window.OneTrust) list.push("OneTrust");
+          if (window.Cookiebot) list.push("Cookiebot");
+          if (window.cookieyes) list.push("CookieYes");
+          if (window.UC_UI) list.push("Usercentrics");
+          if (window.complianz) list.push("Complianz");
+          if (window.axeptioSettings) list.push("Axeptio");
+          if (window.Osano) list.push("Osano");
+          return list;
+        }, []),
+      };
 
-        return {
-          snapshot: {
-            url: window.location.href,
-            protocol: window.location.protocol,
-            urls,
-            metaGenerator: attr('meta[name="generator"]', "content"),
-            globals,
-            htmlHints,
-            title: document.title || "",
-            description: attr('meta[name="description"]', "content"),
-            canonical: document.querySelector('link[rel="canonical"]')?.href || "",
-            robots: attr('meta[name="robots"]', "content"),
-            h1Count: document.querySelectorAll("h1").length,
-            ogTitle: attr('meta[property="og:title"]', "content"),
-            ogImage: attr('meta[property="og:image"]', "content"),
-            jsonLdRaw: Array.from(document.querySelectorAll('script[type="application/ld+json"]'), (el) => el.textContent || ""),
-          },
-          siteFiles: { robotsTxt, sitemapXml, llmsTxt },
-        };
-      },
-    });
+      const dataLayer = safe(
+        () => (Array.isArray(window.dataLayer) ? window.dataLayer.slice(0, 100).map((item) => sanitize(item)) : []),
+        [],
+      );
+
+      const grab = async (path, readText = false) => {
+        try {
+          const r = await fetch(path, { signal: AbortSignal.timeout(2500), credentials: "omit" });
+          return { status: r.status, text: readText && r.ok ? (await r.text()).slice(0, 8192) : "" };
+        } catch {
+          return { status: 0, text: "" };
+        }
+      };
+      const [robotsTxt, sitemapXml, llmsTxt] = await Promise.all([
+        grab("/robots.txt", true),
+        grab("/sitemap.xml", false),
+        grab("/llms.txt", false),
+      ]);
+
+      return {
+        snapshot: {
+          url: window.location.href,
+          protocol: window.location.protocol,
+          urls,
+          metaGenerator: attr('meta[name="generator"]', "content"),
+          globals,
+          htmlHints,
+          title: document.title || "",
+          description: attr('meta[name="description"]', "content"),
+          canonical: document.querySelector('link[rel="canonical"]')?.href || "",
+          robots: attr('meta[name="robots"]', "content"),
+          h1Count: document.querySelectorAll("h1").length,
+          ogTitle: attr('meta[property="og:title"]', "content"),
+          ogImage: attr('meta[property="og:image"]', "content"),
+          jsonLdRaw: Array.from(document.querySelectorAll('script[type="application/ld+json"]'), (el) => el.textContent || ""),
+        },
+        siteFiles: { robotsTxt, sitemapXml, llmsTxt },
+        trackingSnapshot: {
+          pageHost: window.location.hostname,
+          urls,
+          resourceUrls,
+          gtmScriptUrls,
+          inlineText,
+          dataLayer,
+          runtime,
+        },
+      };
+    };
+
+    let res;
+    try {
+      res = await extApi.scripting.executeScript({ target: { tabId }, world: "MAIN", func: mainCollector });
+    } catch {
+      res = await extApi.scripting.executeScript({ target: { tabId }, func: mainCollector });
+    }
+
     const payload = res?.[0]?.result;
     if (!payload?.snapshot) return null;
     return {
       ...parseWpAssetsFromUrls(payload.snapshot.urls, payload.snapshot.protocol),
       stack: detectTechAndPixels(payload.snapshot),
       audit: analyzeSiteAudit(payload.snapshot, payload.siteFiles),
+      tracking: analyzeTracking(payload.trackingSnapshot),
     };
   } catch {
     return null;
@@ -324,6 +410,93 @@ function addChip(container, text, cls = "") {
   chip.className = `stack-chip ${cls}`.trim();
   chip.textContent = text;
   container.appendChild(chip);
+}
+
+function renderTrackingSection(liveTabInfo) {
+  clearNode(trackingChips);
+  clearNode(consentRow);
+  clearNode(datalayerEvents);
+  clearNode(trackingQaList);
+
+  const tr = liveTabInfo?.tracking;
+  if (!tr) {
+    copyDataLayerBtn.classList.add("hidden");
+    consentRow.classList.add("hidden");
+    datalayerEvents.classList.add("hidden");
+    trackingQaList.classList.add("hidden");
+    const empty = document.createElement("p");
+    empty.className = "sec-muted";
+    empty.textContent = "Open site in active tab to inspect GTM, pixel IDs, dataLayer events, and Consent Mode.";
+    trackingChips.appendChild(empty);
+    return;
+  }
+
+  for (const id of tr.gtmIds) addChip(trackingChips, id, "stack-chip-analytics");
+  for (const host of tr.sgtmHosts) addChip(trackingChips, `sGTM: ${host}`, "stack-chip-service");
+  for (const id of tr.ga4Ids) addChip(trackingChips, id, "stack-chip-analytics");
+  for (const id of tr.googleAdsIds) addChip(trackingChips, id, "stack-chip-analytics");
+  for (const id of tr.floodlightIds) addChip(trackingChips, id, "stack-chip-analytics");
+  for (const id of tr.legacyUaIds) addChip(trackingChips, `Legacy ${id}`, "stack-chip-warn");
+  for (const id of tr.metaPixelIds) addChip(trackingChips, `Meta: ${id}`, "stack-chip-service");
+  for (const id of tr.tiktokIds) addChip(trackingChips, `TikTok: ${id}`, "stack-chip-service");
+  for (const id of tr.linkedinIds) addChip(trackingChips, `LinkedIn: ${id}`, "stack-chip-service");
+  for (const id of tr.bingIds) addChip(trackingChips, `Bing UET: ${id}`, "stack-chip-service");
+  for (const id of tr.pinterestIds) addChip(trackingChips, `Pinterest: ${id}`, "stack-chip-service");
+  for (const id of tr.redditIds) addChip(trackingChips, `Reddit: ${id}`, "stack-chip-service");
+  for (const id of tr.snapchatIds) addChip(trackingChips, `Snap: ${id}`, "stack-chip-service");
+  for (const id of tr.xIds) addChip(trackingChips, `X: ${id}`, "stack-chip-service");
+  for (const cmp of tr.cmps) addChip(trackingChips, `CMP: ${cmp}`);
+
+  if (!trackingChips.childElementCount) {
+    const empty = document.createElement("p");
+    empty.className = "sec-muted";
+    empty.textContent = "No GTM containers or ad pixels detected on this page.";
+    trackingChips.appendChild(empty);
+  }
+
+  if (tr.consentMode.detected || tr.cmps.length) {
+    addChip(
+      consentRow,
+      tr.consentMode.v2Complete ? "Consent Mode v2 ✓" : tr.consentMode.detected ? "Consent Mode partial" : "Consent Mode missing",
+      tr.consentMode.v2Complete ? "header-chip is-ok" : "header-chip is-miss",
+    );
+    for (const sig of ["ad_storage", "analytics_storage", "ad_user_data", "ad_personalization"]) {
+      const val = tr.consentMode[sig];
+      if (val) addChip(consentRow, `${sig}: ${val}`, val === "granted" ? "header-chip is-ok" : "");
+    }
+    consentRow.classList.remove("hidden");
+  } else {
+    consentRow.classList.add("hidden");
+  }
+
+  if (tr.dataLayerCount > 0) {
+    copyDataLayerBtn.classList.remove("hidden");
+    addChip(datalayerEvents, `dataLayer (${tr.dataLayerCount})`);
+    for (const ev of tr.events.slice(0, 12)) addChip(datalayerEvents, ev, "stack-chip-analytics");
+    if (tr.events.length > 12) addChip(datalayerEvents, `+${tr.events.length - 12} events`);
+    datalayerEvents.classList.remove("hidden");
+  } else {
+    copyDataLayerBtn.classList.add("hidden");
+    datalayerEvents.classList.add("hidden");
+  }
+
+  if (tr.qaIssues.length) {
+    for (const issue of tr.qaIssues) {
+      const li = document.createElement("li");
+      li.className = "sec-row";
+      const left = document.createElement("span");
+      left.textContent = issue.text;
+      const badge = document.createElement("span");
+      badge.className = "badge tone-slow";
+      badge.textContent = `-${issue.points} pts`;
+      li.appendChild(left);
+      li.appendChild(badge);
+      trackingQaList.appendChild(li);
+    }
+    trackingQaList.classList.remove("hidden");
+  } else {
+    trackingQaList.classList.add("hidden");
+  }
 }
 
 function renderStackTab(report, liveTabInfo) {
@@ -354,6 +527,8 @@ function renderStackTab(report, liveTabInfo) {
     empty.textContent = "No frameworks or tracking pixels detected.";
     stackChips.appendChild(empty);
   }
+
+  renderTrackingSection(liveTabInfo);
 
   if (hasLive) {
     for (const item of liveTabInfo.audit.guardrails) {
@@ -804,6 +979,9 @@ retryBtn.addEventListener("click", () => {
 wireCopyButton(copyBtn, "Copy", () => formatPlainTextReport(currentReport, currentLiveTabInfo));
 wireCopyButton(copyMdBtn, "MD", () => formatMarkdownReport(currentReport, currentLiveTabInfo));
 wireCopyButton(shareBtn, "Share link", () => shareReportUrl(currentReport.domain));
+wireCopyButton(copyDataLayerBtn, "Copy dataLayer", () =>
+  JSON.stringify(currentLiveTabInfo?.tracking?.dataLayerPreview ?? [], null, 2),
+);
 
 exportCsvBtn.addEventListener("click", (e) => {
   e.preventDefault();

@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   analyzeSiteAudit,
+  analyzeTracking,
   buildRows,
   buildSecurityChecks,
   computeRiskAlerts,
@@ -312,6 +313,65 @@ test("analyzeSiteAudit flags noindex and robots.txt Disallow:/ traps and parses 
   );
   assert.match(md, /\| Tech & pixels \| 3 detected \| Next\.js, PostHog, Stripe \|/);
   assert.match(md, /\| JSON-LD schema \| 3 types \| Organization, WebPage, FAQPage \|/);
+});
+
+test("analyzeTracking extracts GTM, sGTM, ad pixel IDs, dataLayer, Consent Mode v2, and QA issues", () => {
+  const tr = analyzeTracking({
+    gtmScriptUrls: [
+      "https://sst.example.com/gtm.js?id=GTM-AAA111",
+      "https://www.googletagmanager.com/gtm.js?id=GTM-AAA111",
+    ],
+    urls: [
+      "https://www.googletagmanager.com/gtag/js?id=G-12345678",
+      "https://www.facebook.com/tr?id=99887766554433&ev=PageView",
+      "https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=C1234567890ABCD",
+      "https://px.ads.linkedin.com/collect/?pid=7654321",
+      "https://bat.bing.com/bat.js?ti=11223344",
+      "https://ct.pinterest.com/v3/?tid=2612345678901",
+      "https://alb.reddit.com/rp.gif?id=t2_abc123",
+      "https://cdn.cookielaw.org/scripttemplates/otSDKStub.js",
+    ],
+    inlineText: "gtag('config','AW-987654321'); ga('create','UA-123456-1','auto');",
+    dataLayer: [
+      ["consent", "default", { ad_storage: "denied", analytics_storage: "denied" }],
+      { event: "gtm.js" },
+      { event: "view_item" },
+    ],
+    runtime: { gtmIds: ["GTM-AAA111"], cmps: ["OneTrust"] },
+  });
+
+  assert.deepEqual(tr.gtmIds, ["GTM-AAA111"]);
+  assert.equal(tr.gtmLoadCount, 2);
+  assert.deepEqual(tr.sgtmHosts, ["sst.example.com"]);
+  assert.deepEqual(tr.ga4Ids, ["G-12345678"]);
+  assert.deepEqual(tr.googleAdsIds, ["AW-987654321"]);
+  assert.deepEqual(tr.legacyUaIds, ["UA-123456-1"]);
+  assert.deepEqual(tr.metaPixelIds, ["99887766554433"]);
+  assert.deepEqual(tr.tiktokIds, ["C1234567890ABCD"]);
+  assert.deepEqual(tr.linkedinIds, ["7654321"]);
+  assert.deepEqual(tr.bingIds, ["11223344"]);
+  assert.deepEqual(tr.pinterestIds, ["2612345678901"]);
+  assert.deepEqual(tr.redditIds, ["t2_abc123"]);
+  assert.deepEqual(tr.cmps, ["OneTrust"]);
+  assert.deepEqual(tr.events, ["gtm.js", "view_item"]);
+  assert.equal(tr.consentMode.detected, true);
+  assert.equal(tr.consentMode.v2Complete, false);
+  assert.deepEqual(
+    tr.qaIssues.map((q) => q.id),
+    ["legacy-ua", "duplicate-gtm", "missing-consent-v2"],
+  );
+
+  const report = { domain: "example.com", speed: { ms: 120, https: true, redirectsToHttps: true } };
+  const graded = computeSiteGrade(report, { tracking: tr });
+  assert.equal(graded.score, 85);
+  assert.ok(graded.reasons.includes("Missing Consent Mode v2"));
+
+  const alerts = computeRiskAlerts(report, new Date(), { tracking: tr });
+  assert.equal(alerts.filter((a) => a.id === "tracking-qa").length, 3);
+
+  const md = formatMarkdownReport(report, { tracking: tr });
+  assert.match(md, /\| GTM & tracking \| 1 GTM · 3 dataLayer \|/);
+  assert.match(md, /sGTM:sst\.example\.com/);
 });
 
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {

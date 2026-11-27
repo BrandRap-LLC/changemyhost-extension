@@ -539,6 +539,47 @@ body {
   color: #5b21b6;
 }
 
+.stack-chip-warn {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
+.sec-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.sec-card-head .sec-title {
+  margin: 0;
+}
+
+.consent-row {
+  margin-top: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+#datalayer-events {
+  margin-top: 7px;
+}
+
+#tracking-qa-list {
+  margin-top: 7px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .stack-chip-service {
+    border-color: #7c3aed;
+    background: #2e1065;
+    color: #ddd6fe;
+  }
+}
+
 .dns-toolbar {
   margin-top: 9px;
   display: flex;

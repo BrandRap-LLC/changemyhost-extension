@@ -208,6 +208,10 @@ export function computeSiteGrade(report, liveTabInfo = null, now = new Date()) {
     score -= 10;
     reasons.push("Mixed HTTP/HTTPS content");
   }
+  for (const issue of liveTabInfo?.tracking?.qaIssues ?? []) {
+    score -= issue.points;
+    reasons.push(issue.label);
+  }
 
   score = Math.max(0, Math.min(100, score));
 
@@ -507,6 +511,238 @@ export function analyzeSiteAudit(snapshot = {}, siteFiles = {}) {
   };
 }
 
+function collectMatches(text, regex, out) {
+  if (!text) return;
+  for (const m of text.match(regex) || []) addUnique(out, m);
+}
+
+function collectCaptureMatches(text, regex, out) {
+  if (!text) return;
+  const re = new RegExp(regex.source, regex.flags.includes("g") ? regex.flags : `${regex.flags}g`);
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m[1]) addUnique(out, m[1]);
+  }
+}
+
+function isStandardGoogleTrackingHost(hostname) {
+  const h = (hostname || "").toLowerCase();
+  return (
+    h === "googletagmanager.com" ||
+    h.endsWith(".googletagmanager.com") ||
+    h === "google-analytics.com" ||
+    h.endsWith(".google-analytics.com") ||
+    h === "googleadservices.com" ||
+    h.endsWith(".googleadservices.com")
+  );
+}
+
+const CONSENT_SIGNALS = ["ad_storage", "analytics_storage", "ad_user_data", "ad_personalization"];
+
+/**
+ * Parses MAIN-world tracking signals: Google tag IDs, sGTM endpoints, paid pixels,
+ * CMPs, window.dataLayer events, Consent Mode v2 state, and tracking QA issues.
+ */
+export function analyzeTracking(input = {}) {
+  const urls = Array.isArray(input.urls) ? input.urls : [];
+  const resourceUrls = Array.isArray(input.resourceUrls) ? input.resourceUrls : [];
+  const gtmScriptUrls = Array.isArray(input.gtmScriptUrls) ? input.gtmScriptUrls : [];
+  const inlineText = typeof input.inlineText === "string" ? input.inlineText : "";
+  const dataLayer = Array.isArray(input.dataLayer) ? input.dataLayer : [];
+  const runtime = input.runtime && typeof input.runtime === "object" ? input.runtime : {};
+
+  const allUrls = [...urls, ...resourceUrls, ...gtmScriptUrls].filter((u) => typeof u === "string");
+  const urlText = allUrls.join("\n");
+  const combinedText = `${urlText}\n${inlineText}`;
+
+  const gtmIds = [];
+  for (const id of runtime.gtmIds || []) if (/^GTM-[A-Z0-9]{4,12}$/.test(id)) addUnique(gtmIds, id);
+  collectMatches(combinedText, /\bGTM-[A-Z0-9]{4,12}\b/g, gtmIds);
+
+  let gtmLoadCount = 0;
+  for (const src of gtmScriptUrls) {
+    if (typeof src === "string" && /gtm\.js\?id=GTM-/i.test(src)) gtmLoadCount += 1;
+  }
+  if (!gtmScriptUrls.length) {
+    const seenRes = new Set();
+    for (const u of allUrls) {
+      if (/gtm\.js\?id=GTM-/i.test(u) && !seenRes.has(u)) {
+        seenRes.add(u);
+        gtmLoadCount += 1;
+      }
+    }
+  }
+
+  const sgtmHosts = [];
+  for (const u of [...gtmScriptUrls, ...resourceUrls, ...urls]) {
+    if (typeof u !== "string" || !/gtm\.js\?id=GTM-|\/g\/collect\b/i.test(u)) continue;
+    try {
+      const host = new URL(u).hostname.toLowerCase();
+      if (host && !isStandardGoogleTrackingHost(host)) addUnique(sgtmHosts, host);
+    } catch {
+      // Ignore malformed URLs.
+    }
+  }
+
+  const ga4Ids = [];
+  const googleAdsIds = [];
+  const floodlightIds = [];
+  for (const id of runtime.gtmIds || []) {
+    if (/^G-[A-Z0-9]{6,12}$/.test(id)) addUnique(ga4Ids, id);
+    else if (/^AW-\d{6,12}$/.test(id)) addUnique(googleAdsIds, id);
+    else if (/^DC-\d{5,12}$/.test(id)) addUnique(floodlightIds, id);
+  }
+  collectMatches(combinedText, /\bG-[A-Z0-9]{6,12}\b/g, ga4Ids);
+  collectMatches(combinedText, /\bAW-\d{6,12}\b/g, googleAdsIds);
+  collectMatches(combinedText, /\bDC-\d{5,12}\b/g, floodlightIds);
+
+  const legacyUaIds = [];
+  collectMatches(combinedText, /\bUA-\d{4,12}-\d{1,4}\b/g, legacyUaIds);
+
+  const metaPixelIds = [];
+  for (const id of runtime.metaPixelIds || []) if (/^\d{10,20}$/.test(String(id))) addUnique(metaPixelIds, String(id));
+  collectCaptureMatches(urlText, /facebook\.com\/tr\/?\?[^#\n]*?\bid=(\d{10,20})/i, metaPixelIds);
+  collectCaptureMatches(inlineText, /fbq\s*\(\s*['"]init['"]\s*,\s*['"](\d{10,20})['"]/i, metaPixelIds);
+
+  const tiktokIds = [];
+  for (const id of runtime.tiktokIds || []) if (id) addUnique(tiktokIds, String(id));
+  collectCaptureMatches(urlText, /analytics\.tiktok\.com\/[^#\n]*?[?&]sdkid=([A-Z0-9]{10,30})/i, tiktokIds);
+  collectCaptureMatches(inlineText, /ttq\.load\s*\(\s*['"]([A-Z0-9]{10,30})['"]/i, tiktokIds);
+
+  const linkedinIds = [];
+  for (const id of runtime.linkedinIds || []) if (/^\d{4,12}$/.test(String(id))) addUnique(linkedinIds, String(id));
+  collectCaptureMatches(urlText, /px\.ads\.linkedin\.com\/[^#\n]*?[?&]pid=(\d{4,12})/i, linkedinIds);
+  collectCaptureMatches(inlineText, /_linkedin_partner_id\s*=\s*['"]?(\d{4,12})['"]?/i, linkedinIds);
+
+  const bingIds = [];
+  for (const id of runtime.bingIds || []) if (/^\d{6,12}$/.test(String(id))) addUnique(bingIds, String(id));
+  collectCaptureMatches(urlText, /bat\.bing\.com\/[^#\n]*?[?&]ti=(\d{6,12})/i, bingIds);
+
+  const pinterestIds = [];
+  for (const id of runtime.pinterestIds || []) if (/^\d{8,16}$/.test(String(id))) addUnique(pinterestIds, String(id));
+  collectCaptureMatches(urlText, /ct\.pinterest\.com\/[^#\n]*?[?&]tid=(\d{8,16})/i, pinterestIds);
+  collectCaptureMatches(inlineText, /pintrk\s*\(\s*['"]load['"]\s*,\s*['"](\d{8,16})['"]/i, pinterestIds);
+
+  const redditIds = [];
+  for (const id of runtime.redditIds || []) if (id) addUnique(redditIds, String(id));
+  collectCaptureMatches(urlText, /alb\.reddit\.com\/[^#\n]*?[?&]id=(t2_[a-z0-9]+|[a-z0-9_-]{6,32})/i, redditIds);
+  collectCaptureMatches(inlineText, /rdt\s*\(\s*['"]init['"]\s*,\s*['"]([a-z0-9_-]{6,32})['"]/i, redditIds);
+
+  const snapchatIds = [];
+  for (const id of runtime.snapchatIds || []) if (id) addUnique(snapchatIds, String(id));
+  collectCaptureMatches(inlineText, /snaptr\s*\(\s*['"]init['"]\s*,\s*['"]([a-f0-9-]{8,40})['"]/i, snapchatIds);
+
+  const xIds = [];
+  for (const id of runtime.xIds || []) if (id) addUnique(xIds, String(id));
+  collectCaptureMatches(urlText, /analytics\.twitter\.com\/[^#\n]*?[?&]txn_id=([a-z0-9]{4,16})|t\.co\/i\/adsct\?[^#\n]*?txn_id=([a-z0-9]{4,16})/i, xIds);
+  collectCaptureMatches(inlineText, /twq\s*\(\s*['"](?:init|config)['"]\s*,\s*['"]([a-z0-9]{4,16})['"]/i, xIds);
+
+  const cmps = [];
+  for (const c of runtime.cmps || []) addUnique(cmps, c);
+  if (/cdn\.cookielaw\.org|optanon/i.test(urlText)) addUnique(cmps, "OneTrust");
+  if (/consent\.cookiebot\.com/i.test(urlText)) addUnique(cmps, "Cookiebot");
+  if (/cdn-cookieyes\.com/i.test(urlText)) addUnique(cmps, "CookieYes");
+  if (/complianz/i.test(urlText)) addUnique(cmps, "Complianz");
+  if (/app\.termly\.io/i.test(urlText)) addUnique(cmps, "Termly");
+  if (/usercentrics\.eu/i.test(urlText)) addUnique(cmps, "Usercentrics");
+  if (/static\.axept\.io/i.test(urlText)) addUnique(cmps, "Axeptio");
+  if (/cmp\.osano\.com/i.test(urlText)) addUnique(cmps, "Osano");
+  if (/klaro/i.test(urlText)) addUnique(cmps, "Klaro");
+
+  const events = [];
+  const consentState = {
+    ad_storage: null,
+    analytics_storage: null,
+    ad_user_data: null,
+    ad_personalization: null,
+  };
+  for (const item of dataLayer) {
+    if (!item || typeof item !== "object") continue;
+    if (Array.isArray(item)) {
+      if (item[0] === "consent" && (item[1] === "default" || item[1] === "update") && item[2] && typeof item[2] === "object") {
+        for (const sig of CONSENT_SIGNALS) {
+          if (item[2][sig] === "granted" || item[2][sig] === "denied") consentState[sig] = item[2][sig];
+        }
+      }
+      continue;
+    }
+    if (typeof item.event === "string" && item.event.trim() && events.length < 25) {
+      addUnique(events, item.event.trim());
+    }
+    if (item["0"] === "consent" && (item["1"] === "default" || item["1"] === "update") && item["2"] && typeof item["2"] === "object") {
+      for (const sig of CONSENT_SIGNALS) {
+        if (item["2"][sig] === "granted" || item["2"][sig] === "denied") consentState[sig] = item["2"][sig];
+      }
+    } else {
+      for (const sig of CONSENT_SIGNALS) {
+        if (item[sig] === "granted" || item[sig] === "denied") consentState[sig] = item[sig];
+      }
+    }
+  }
+
+  const detectedConsent = CONSENT_SIGNALS.some((s) => consentState[s] !== null);
+  const v2Complete = CONSENT_SIGNALS.every((s) => consentState[s] !== null);
+  const consentMode = { ...consentState, detected: detectedConsent, v2Complete };
+
+  const qaIssues = [];
+  if (legacyUaIds.length > 0) {
+    qaIssues.push({
+      id: "legacy-ua",
+      label: "Legacy UA tag",
+      points: 5,
+      text: `Legacy Universal Analytics (${legacyUaIds.join(", ")}) is still firing — sunset by Google.`,
+    });
+  }
+  if (gtmIds.length > 1 || (gtmIds.length >= 1 && gtmLoadCount > gtmIds.length)) {
+    qaIssues.push({
+      id: "duplicate-gtm",
+      label: "Duplicate GTM",
+      points: 5,
+      text: `Duplicate GTM container load (${gtmIds.join(", ")}) — risks double-counted events.`,
+    });
+  }
+  if ((gtmIds.length > 0 || ga4Ids.length > 0 || googleAdsIds.length > 0) && !v2Complete) {
+    qaIssues.push({
+      id: "missing-consent-v2",
+      label: "Missing Consent Mode v2",
+      points: 5,
+      text: "Google tags detected without full Consent Mode v2 (missing ad_user_data / ad_personalization).",
+    });
+  }
+  if (gtmIds.length > 0 && dataLayer.length === 0) {
+    qaIssues.push({
+      id: "empty-datalayer",
+      label: "Empty dataLayer",
+      points: 5,
+      text: "GTM container loaded but window.dataLayer is empty or blocked.",
+    });
+  }
+
+  return {
+    gtmIds,
+    gtmLoadCount,
+    sgtmHosts,
+    ga4Ids,
+    googleAdsIds,
+    floodlightIds,
+    legacyUaIds,
+    metaPixelIds,
+    tiktokIds,
+    linkedinIds,
+    bingIds,
+    pinterestIds,
+    redditIds,
+    snapchatIds,
+    xIds,
+    cmps,
+    dataLayerCount: dataLayer.length,
+    events,
+    consentMode,
+    qaIssues,
+    dataLayerPreview: dataLayer.slice(0, 100),
+  };
+}
+
 /**
  * Computes actionable pre-migration risk alerts from a lookup report.
  */
@@ -592,6 +828,9 @@ export function computeRiskAlerts(report, now = new Date(), liveTabInfo = null) 
 
   for (const text of liveTabInfo?.audit?.criticalTraps ?? []) {
     alerts.push({ id: "launch-trap", tone: "warn", text });
+  }
+  for (const issue of liveTabInfo?.tracking?.qaIssues ?? []) {
+    alerts.push({ id: "tracking-qa", tone: "warn", text: issue.text });
   }
 
   return alerts;
@@ -766,6 +1005,32 @@ export function buildRows(report, liveTabInfo = null) {
   return rows;
 }
 
+function trackingSummaryText(tracking) {
+  if (!tracking) return "";
+  const ids = [
+    ...tracking.gtmIds,
+    ...tracking.sgtmHosts.map((h) => `sGTM:${h}`),
+    ...tracking.ga4Ids,
+    ...tracking.googleAdsIds,
+    ...tracking.floodlightIds,
+    ...tracking.legacyUaIds,
+    ...tracking.metaPixelIds.map((id) => `Meta:${id}`),
+    ...tracking.tiktokIds.map((id) => `TikTok:${id}`),
+    ...tracking.linkedinIds.map((id) => `LinkedIn:${id}`),
+    ...tracking.bingIds.map((id) => `Bing:${id}`),
+    ...tracking.pinterestIds.map((id) => `Pinterest:${id}`),
+    ...tracking.redditIds.map((id) => `Reddit:${id}`),
+    ...tracking.snapchatIds.map((id) => `Snap:${id}`),
+    ...tracking.xIds.map((id) => `X:${id}`),
+  ];
+  const extras = [];
+  if (tracking.cmps.length) extras.push(`CMP: ${tracking.cmps.join(", ")}`);
+  if (tracking.consentMode.detected) extras.push(tracking.consentMode.v2Complete ? "Consent v2 ✓" : "Consent partial");
+  if (tracking.dataLayerCount > 0) extras.push(`dataLayer (${tracking.dataLayerCount})`);
+  if (!ids.length && !extras.length) return "";
+  return [...ids, ...extras].join(" · ");
+}
+
 /**
  * Formats a /api/lookup JSON response into clean plain text for clipboard copy.
  */
@@ -790,6 +1055,8 @@ export function formatPlainTextReport(report, liveTabInfo = null) {
     const allTech = [...stack.frameworks, ...stack.analytics, ...stack.services];
     if (allTech.length) lines.push(`Tech & pixels: ${allTech.join(", ")}`);
   }
+  const trackText = trackingSummaryText(liveTabInfo?.tracking);
+  if (trackText) lines.push(`GTM & tracking: ${trackText}`);
   const audit = liveTabInfo?.audit;
   if (audit) {
     const okCount = audit.guardrails.filter((g) => g.status === "ok").length;
@@ -835,6 +1102,10 @@ export function formatMarkdownReport(report, liveTabInfo = null) {
     if (allTech.length) {
       lines.push(`| Tech & pixels | ${allTech.length} detected | ${allTech.join(", ").replace(/\|/g, "\\|")} |`);
     }
+  }
+  const trackText = trackingSummaryText(liveTabInfo?.tracking);
+  if (trackText) {
+    lines.push(`| GTM & tracking | ${liveTabInfo.tracking.gtmIds.length} GTM · ${liveTabInfo.tracking.dataLayerCount} dataLayer | ${trackText.replace(/\|/g, "\\|")} |`);
   }
   const audit = liveTabInfo?.audit;
   if (audit) {
