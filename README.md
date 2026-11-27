@@ -2,15 +2,15 @@
 
 [![Change My Host Grade](https://changemyhost.com/api/badge?site=changemyhost.com)](https://changemyhost.com/audit/?site=changemyhost.com)
 
-One-click browser extension (`v1.2.0`) for Chrome, Edge, Firefox, and Safari (macOS) that inspects any live website's real host, A–F security grade, redirect chain, global DNS propagation, email auth (MX, SPF & DMARC), WordPress plugins/exposure, and live TTFB speed via `https://changemyhost.com/api/lookup`.
+One-click browser extension (`v1.4.0`) for Chrome, Edge, Firefox, and Safari (macOS) that inspects any live website's real host, A–F health grade, tech stack, GTM/sGTM & `window.dataLayer`, Consent Mode v2, on-page SEO & overlays, typography/colors, live HTTP headers & CDN cache, and 5-network DNS propagation.
 
-## What's Inside (`v1.2.0`)
+## What's Inside (`v1.4.0`)
 
-- **A–F Site Grade & Toolbar Badge:** Scores HTTPS enforcement, live server TTFB speed, 6 security headers (`HSTS`, `CSP`, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`), SPF/DMARC email safety, and WordPress exposure — and pins an A–F badge on the active tab.
-- **Security & Redirect Chain:** Traces full HTTP redirect hops and checks `xmlrpc.php`, WordPress REST user endpoint exposure, and mixed content.
-- **5-Network Global DNS Propagation:** Queries `A`, `MX`, `NS`, `TXT`, `CNAME`, and `AAAA` records across Cloudflare, Google, AdGuard, DNS.SB, and Alibaba DNS right in the popup.
-- **Web Host, CDN & Email (MX):** Identifies the underlying host (and flags when Cloudflare hides the origin), registrar expiry, mail provider, and direct host-migration guides across 13 hosts.
-- **Client Exports:** Keeps local history (up to 20 domains) and copies Markdown, plain text, CSV, or shareable audit links (`https://changemyhost.com/audit/?site=<domain>`).
+- **Overview Tab & A–F Site Grade:** Scores HTTPS/redirects, live TTFB speed, HSTS & hardening headers, SPF/DMARC email safety, WordPress exposure, and Consent Mode / tracking QA alerts — and pins an A–F badge on the active tab.
+- **Stack Tab (Tech, Tracking & Design):** Expanded Wappalyzer-style tech fingerprints, GTM/sGTM/GA4/pixel IDs, expandable `window.dataLayer` event timeline (`Copy dataLayer`), Consent Mode v2 + CMP detection, and clickable Fonts & Hex color swatches.
+- **SEO Tab & Page Overlays:** Live Google SERP preview, H1–H6 heading hierarchy, word/link/image counts, launch guardrails (`robots.txt`/`sitemap.xml`/`llms.txt`), JSON-LD/Open Graph cards, and 1-click visual overlays (`Headings`, `Missing alt`, `Nofollow`).
+- **Security & DNS Tabs:** Live same-origin `HEAD` HTTP response headers + CDN cache `HIT`/`MISS` badge, redirect hops, WordPress probes (`xmlrpc.php`, `/users`), and 5-network global DNS propagation (`A`, `MX`, `NS`, `TXT`, `CNAME`, `AAAA`).
+- **Quick Dev Bar & Exports:** One-click `Clear site data` + hard reload, `Inspect font/color` hover pill, `Copy curl`, plus Markdown, plain text, CSV, and shareable `/audit/` links.
 
 ## Install
 
@@ -23,8 +23,9 @@ One-click browser extension (`v1.2.0`) for Chrome, Edge, Firefox, and Safari (ma
 
 Runs strictly on demand when you click the toolbar icon. Zero background tracking, zero analytics inside the extension, zero accounts required.
 
-- `activeTab` & `scripting`: reads the active tab's URL and page DOM signals only on click.
+- `activeTab` & `scripting`: reads the active tab's URL, DOM signals, and runs page overlays or Clear/Inspect helpers only when clicked.
 - `storage`: stores recent local domain checks (max 20) and light/dark theme preference locally in browser storage.
+- `browsingData` & `cookies`: clears cache/storage/cookies ONLY for the active site's origin when you click **Clear site data**.
 - `host_permissions` (`https://changemyhost.com/*`): queries `https://changemyhost.com/api/lookup` and `/api/dns-propagation`.
 
 ## Build & Test
