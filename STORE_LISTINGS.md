@@ -12,18 +12,18 @@
 - **Category:** Developer Tools / Web Development
 
 ### Full Store Description
-Inspect the real infrastructure behind any website in one click—with zero sign-up.
+Inspect the infrastructure behind any website in one click, with no sign-up required.
 
-Built by Change My Host (`https://changemyhost.com/`), Site & Host Inspector checks any open tab (or typed domain) and shows:
-- **Web Host:** Identifies the hosting provider from headers, reverse DNS, and IP ownership (and tells you honestly if Cloudflare masks the origin).
-- **CMS & Tech Stack:** Detects WordPress (plus WooCommerce, Elementor, Divi), Shopify, Next.js, Wix, Squarespace, Webflow, and more.
-- **CDN & Firewall:** Spots Cloudflare and edge proxies.
-- **DNS & Registrar:** Shows nameservers, DNS manager, domain registrar, and expiry date.
-- **Email (MX) Provider:** Checks whether mail runs on Google Workspace, Microsoft 365, cPanel, or Cloudflare Email Routing so migrations never break email.
-- **Live TTFB & SSL:** Measures server response time in milliseconds and verifies HTTPS.
-- **One-Click Copy:** Copy a clean text report to your clipboard for client audits or migrations.
+Built by Change My Host, Site & Host Inspector checks the active tab or any domain you type and displays:
+- Web hosting provider (from server headers, reverse DNS, and IP ownership, noting when a firewall masks the origin)
+- Website platform, framework, and common add-ons
+- Edge firewall and CDN layer
+- Nameservers, DNS manager, domain registrar, and renewal date
+- Mail exchange (MX) provider so site moves do not disrupt business email
+- Live server response time (TTFB) and HTTPS status
+- One-click plain-text report copy for site audits and migrations
 
-Privacy: The extension only reads the active tab's hostname when you click the icon, sends that domain to `https://changemyhost.com/api/lookup`, and does not track browsing history or collect personal data.
+Privacy: Only reads the active tab's hostname when you click the toolbar icon, queries our public lookup endpoint, and does not track browsing history or collect personal data.
 
 ### Permission Justifications
 - **`activeTab`:** Reads only the current tab's URL hostname when the user clicks the extension icon to inspect that site. No background tab reading or `<all_urls>` access.
