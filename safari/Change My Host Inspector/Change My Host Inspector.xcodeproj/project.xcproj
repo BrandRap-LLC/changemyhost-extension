@@ -77,15 +77,15 @@
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/Change My Host Inspector.app", "id": "B9FC4DE530B90E77006DB0EE", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/Change My Host Inspector Extension.appex", "id": "B9FC4E0030B90E78006DB0EE", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Change My Host Inspector/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/Change My Host Inspector.app", "id": "B921746830B91468005891BA", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/Change My Host Inspector Extension.appex", "id": "B921748330B91469005891BA", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Change My Host Inspector/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
   "targets": [
     {
       "name": "Change My Host Inspector",
-      "id": "B9FC4DE430B90E77006DB0EE",
+      "id": "B921746730B91468005891BA",
       "product": "Products/Change My Host Inspector.app",
       "product-type": "application",
       "dependencies": [
@@ -141,7 +141,7 @@
       },
     }, {
       "name": "Change My Host Inspector Extension",
-      "id": "B9FC4DFF30B90E78006DB0EE",
+      "id": "B921748230B91469005891BA",
       "product": "Products/Change My Host Inspector Extension.appex",
       "product-type": "app-extension",
       "build-phases": [

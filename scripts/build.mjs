@@ -51,10 +51,13 @@ const firefoxManifest = {
   browser_specific_settings: {
     gecko: {
       id: "site-inspector@changemyhost.com",
-      strict_min_version: "109.0",
+      strict_min_version: "140.0",
       data_collection_permissions: {
         required: ["none"],
       },
+    },
+    gecko_android: {
+      strict_min_version: "142.0",
     },
   },
 };

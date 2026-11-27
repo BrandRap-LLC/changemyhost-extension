@@ -129,6 +129,8 @@ test("build artifacts exist and manifests are valid for Chrome, Firefox, and Saf
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
   assert.equal(ffManifest.version, "1.1.0");
   assert.equal(ffManifest.browser_specific_settings.gecko.id, "site-inspector@changemyhost.com");
+  assert.equal(ffManifest.browser_specific_settings.gecko.strict_min_version, "140.0");
+  assert.equal(ffManifest.browser_specific_settings.gecko_android.strict_min_version, "142.0");
 
   assert.equal(existsSync(join(ROOT, "dist/changemyhost-chrome-edge.zip")), true);
   assert.equal(existsSync(join(ROOT, "dist/changemyhost-firefox.zip")), true);
