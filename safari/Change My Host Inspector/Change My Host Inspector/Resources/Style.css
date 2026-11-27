@@ -1,45 +1,13 @@
-* {
-    -webkit-user-select: none;
-    -webkit-user-drag: none;
-    cursor: default;
-}
-
-:root {
-    color-scheme: light dark;
-
-    --spacing: 20px;
-}
-
-html {
-    height: 100%;
-}
-
-body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-
-    gap: var(--spacing);
-    margin: 0 calc(var(--spacing) * 2);
-    height: 100%;
-
-    font: -apple-system-short-body;
-    text-align: center;
-}
-
-body:not(.state-on, .state-off) :is(.state-on, .state-off) {
-    display: none;
-}
-
-body.state-on :is(.state-off, .state-unknown) {
-    display: none;
-}
-
-body.state-off :is(.state-on, .state-unknown) {
-    display: none;
-}
-
-button {
-    font-size: 1em;
-}
+* { -webkit-user-select: none; -webkit-user-drag: none; cursor: default; box-sizing: border-box; }
+:root { color-scheme: light dark; --violet: #5b21b6; --sun: #fde047; --ink: #111827; --bg: #fafafa; --muted: #4b5563; }
+@media (prefers-color-scheme: dark) { :root { --ink: #f9fafb; --bg: #111827; --muted: #9ca3af; } }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; text-align: center; }
+.badge { padding: 6px 14px; border-radius: 999px; background: var(--violet); color: #fff; font-weight: 800; font-size: 14px; letter-spacing: -0.02em; }
+.badge span { color: var(--sun); }
+h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+p { margin: 0; max-width: 380px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+body:not(.state-on, .state-off) :is(.state-on, .state-off) { display: none; }
+body.state-on :is(.state-off, .state-unknown) { display: none; }
+body.state-off :is(.state-on, .state-unknown) { display: none; }
+button.open-preferences { padding: 10px 18px; border: 2px solid #111827; border-radius: 999px; background: var(--sun); color: #111827; font-size: 13px; font-weight: 700; cursor: pointer; }
