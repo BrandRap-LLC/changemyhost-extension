@@ -23,7 +23,7 @@
         <button id="refresh-active-tab-btn" type="button" class="topbar-btn hidden" title="Inspect the currently active browser tab">
           Active tab ↻
         </button>
-        <span class="pill">Site Inspector v1.5</span>
+        <span class="pill">Site Inspector v1.6</span>
       </div>
     </header>
 
@@ -74,12 +74,40 @@
         </div>
 
         <div class="dev-bar" role="toolbar" aria-label="Quick developer tools">
+          <div class="dev-split">
+            <button id="fill-forms-btn" type="button" class="dev-btn" title="Auto-fill visible forms with realistic QA data (Alt+Shift+F)">Fill forms</button>
+            <button id="qa-settings-btn" type="button" class="dev-gear-btn" aria-expanded="false" aria-controls="qa-fill-settings" title="Configure custom QA test email">⚙</button>
+          </div>
+          <button id="screenshot-btn" type="button" class="dev-btn" title="Capture a clean PNG screenshot of the visible tab">Screenshot</button>
+          <button id="bulk-tabs-btn" type="button" class="dev-btn" title="Scan all open tabs in this window with Change My Host Bulk Agency Scanner">Scan open tabs</button>
+          <button id="pin-before-btn" type="button" class="dev-btn" title="Pin current site state as Before snapshot for Migration Diff">Pin Before</button>
           <button id="clear-site-btn" type="button" class="dev-btn" title="Clear cookies, storage &amp; cache for this site and reload">Clear site data</button>
           <button id="hover-inspect-btn" type="button" class="dev-btn" title="Hover any element on the page to inspect font &amp; hex color">Font / color</button>
           <button id="copy-curl-btn" type="button" class="dev-btn" title="Copy curl -ILs command for this URL">Copy curl</button>
-          <button id="bulk-tabs-btn" type="button" class="dev-btn" title="Scan all open tabs in this window with Change My Host Bulk Agency Scanner">Scan open tabs</button>
-          <button id="pin-before-btn" type="button" class="dev-btn" title="Pin current site state as Before snapshot for Migration Diff">Pin Before</button>
         </div>
+
+        <form id="qa-fill-settings" class="sec-card qa-settings hidden">
+          <div class="sec-card-head">
+            <h2 class="sec-title">QA Form Filler settings</h2>
+            <span class="sec-muted">Saved locally</span>
+          </div>
+          <label class="qa-field-lbl" for="qa-email-input">Test email template (supports {{domain}}, {{ts}})</label>
+          <div class="qa-email-row">
+            <input
+              id="qa-email-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="160"
+              placeholder="qa+{{domain}}@yourdomain.com"
+            />
+            <button type="submit" class="mini-btn">Save</button>
+          </div>
+          <label class="qa-check-row">
+            <input id="qa-consent-checkbox" type="checkbox" checked />
+            <span>Auto-check consent / terms checkboxes</span>
+          </label>
+        </form>
 
         <div class="tab-bar" role="tablist" aria-label="Inspector sections">
           <button
@@ -175,6 +203,30 @@
             </div>
           </div>
 
+          <div id="responsive-card" class="sec-card hidden">
+            <div class="sec-card-head">
+              <h2 class="sec-title">Mobile &amp; responsive</h2>
+              <span id="responsive-viewport-pill" class="badge tone-ok hidden"></span>
+            </div>
+            <div id="responsive-grid" class="diff-grid"></div>
+            <div id="responsive-selectors" class="stack-chips hidden"></div>
+            <div class="viewport-presets" role="group" aria-label="Open tab at device size">
+              <button type="button" class="mini-btn preset-btn" data-w="390" data-h="844">390 Mobile</button>
+              <button type="button" class="mini-btn preset-btn" data-w="768" data-h="1024">768 Tablet</button>
+              <button type="button" class="mini-btn preset-btn" data-w="1280" data-h="800">1280 Laptop</button>
+              <button type="button" class="mini-btn preset-btn" data-w="1440" data-h="900">1440 Desktop</button>
+            </div>
+          </div>
+
+          <div id="media-card" class="sec-card hidden">
+            <div class="sec-card-head">
+              <h2 class="sec-title">Images &amp; media</h2>
+              <span id="media-meta-pill" class="badge tone-ok hidden"></span>
+            </div>
+            <div id="media-metrics" class="vitals-grid"></div>
+            <ul id="media-heavy-list" class="sec-list hidden"></ul>
+          </div>
+
           <div id="renewal-card" class="renewal-card hidden">
             <div class="renewal-head">
               <span id="renewal-badge" class="badge tone-ok"></span>
@@ -234,10 +286,35 @@
         <div id="panel-seo" class="hidden" role="tabpanel" aria-labelledby="tab-seo">
           <p id="seo-tab-note" class="note hidden"></p>
 
+          <div id="indexability-card" class="sec-card hidden">
+            <div class="sec-card-head">
+              <h2 class="sec-title">Indexability &amp; crawl</h2>
+              <span id="indexability-badge" class="badge"></span>
+            </div>
+            <p id="indexability-summary" class="diff-subtitle"></p>
+            <ul id="indexability-signals" class="sec-list outline-list"></ul>
+            <div class="quick-links index-links">
+              <a id="idx-google-url" href="https://www.google.com/" target="_blank" rel="noopener noreferrer">Google URL ↗</a>
+              <a id="idx-google-site" href="https://www.google.com/" target="_blank" rel="noopener noreferrer">Google Site ↗</a>
+              <a id="idx-rich-results" href="https://search.google.com/test/rich-results" target="_blank" rel="noopener noreferrer">Rich Results ↗</a>
+              <a id="idx-wayback" href="https://web.archive.org/" target="_blank" rel="noopener noreferrer">Wayback ↗</a>
+            </div>
+          </div>
+
           <div class="overlay-bar" role="group" aria-label="Live page overlays">
             <button id="overlay-headings-btn" type="button" class="overlay-btn" data-overlay="headings">Headings</button>
             <button id="overlay-alt-btn" type="button" class="overlay-btn" data-overlay="missing-alt">Missing alt</button>
             <button id="overlay-nofollow-btn" type="button" class="overlay-btn" data-overlay="nofollow">Nofollow</button>
+            <button id="overlay-overflow-btn" type="button" class="overlay-btn" data-overlay="overflow">Overflow</button>
+          </div>
+
+          <div id="broken-links-card" class="sec-card hidden">
+            <div class="sec-card-head">
+              <h2 class="sec-title">Internal link check</h2>
+              <button id="check-links-btn" type="button" class="mini-btn">Check links</button>
+            </div>
+            <p id="broken-links-status" class="sec-muted">Scan up to 50 internal links on this tab for 404/500 errors.</p>
+            <ul id="broken-links-list" class="sec-list outline-list hidden"></ul>
           </div>
 
           <div id="serp-card" class="sec-card serp-card hidden">
@@ -294,6 +371,14 @@
             <h2 class="sec-title">WordPress &amp; page checks</h2>
             <ul id="exposure-list" class="sec-list"></ul>
           </div>
+
+          <details id="cookies-card" class="sec-card hidden">
+            <summary class="history-summary">
+              <span id="cookies-title" class="sec-title">Cookies (0)</span>
+              <span id="cookies-bypass-badge" class="badge tone-ok hidden"></span>
+            </summary>
+            <ul id="cookies-list" class="sec-list outline-list"></ul>
+          </details>
         </div>
 
         <div id="panel-dns" class="hidden" role="tabpanel" aria-labelledby="tab-dns">

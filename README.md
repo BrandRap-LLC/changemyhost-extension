@@ -2,9 +2,17 @@
 
 [![Change My Host Grade](https://changemyhost.com/api/badge?site=changemyhost.com)](https://changemyhost.com/audit/?site=changemyhost.com)
 
-One-click browser extension (`v1.5.0`) for Chrome, Edge, Firefox, and Safari (macOS) that inspects any live website's real host, A–F health grade, live Core Web Vitals waterfall, Before/After Migration Diff, tech stack, GTM/sGTM & `window.dataLayer`, Consent Mode v2, on-page SEO & overlays, typography/colors, live HTTP headers & CDN cache, and 5-network DNS propagation.
+One-click browser extension (`v1.6.0`) for Chrome, Edge, Firefox, and Safari (macOS) that replaces single-purpose stack, tag, indexability, form-filler, responsive, broken-link, cookie, and DNS add-ons with zero background tracking.
 
-## What's New in v1.5.0
+## What's New in v1.6.0
+
+- **1-Click QA Form Filler (replaces Fake Filler):** Auto-fills visible inputs, textareas, selects, radios, and checkboxes (`Fill forms` or `Alt+Shift+F`) with realistic QA data + saved custom test email pattern (`qa+{{domain}}@yourdomain.com`), safely skipping hidden/honeypot/CAPTCHA/password/card fields.
+- **Full Indexability & Crawlability Inspector (replaces Robots / Index add-ons):** Traffic-light badge evaluating `<meta name="robots">`, `<meta name="googlebot">`, HTTP `X-Robots-Tag`, path-specific `robots.txt` `Allow:`/`Disallow:` rules, and canonical status + 1-click Google `site:` URL/domain shortcuts.
+- **Mobile & Responsive QA + Device Viewport Launcher:** Live viewport breakpoint + overflow detector (`0px` vs `+Npx` offending selectors), viewport meta check, body font & tap-target checks, **Overflow** visual highlighter overlay, and 1-click `390` / `768` / `1280` / `1440` device popup previews.
+- **Internal Broken Link Checker (replaces Check My Links):** Scans up to 50 internal page links for `404`/`500` errors and highlights broken links inline.
+- **Cookies & Session Viewer, Heavy Media Audit & 1-Click Screenshot:** Inspect/delete domain cookies and flag WordPress/WooCommerce cache-bypass cookies, audit images `>300 KB` or missing lazy-load, and save a clean PNG screenshot of the visible tab—with **zero new permissions**.
+
+## v1.5.0 Highlights
 
 - **1-Click Scan All Open Tabs:** Click **Scan open tabs** (requests optional `tabs` permission on demand) to send up to 25 unique open-tab domains straight into `https://changemyhost.com/tools/bulk-audit/?sites=...`.
 - **Before / After Migration Diff & Proof Export:** Pin any domain's baseline locally (`Pin Before`), verify TTFB drop, IP cutover, grade gain, and SPF/DMARC parity after migration, and copy a client-ready **Migration Proof** Markdown summary.

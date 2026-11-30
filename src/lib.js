@@ -849,6 +849,23 @@ export function computeRiskAlerts(report, now = new Date(), liveTabInfo = null) 
   for (const text of liveTabInfo?.audit?.criticalTraps ?? []) {
     alerts.push({ id: "launch-trap", tone: "warn", text });
   }
+  if (
+    liveTabInfo?.indexability?.status === "blocked" &&
+    !(liveTabInfo?.audit?.criticalTraps?.length)
+  ) {
+    alerts.push({
+      id: "indexability-blocked",
+      tone: "warn",
+      text: liveTabInfo.indexability.summary,
+    });
+  }
+  if (liveTabInfo?.responsive?.overflowPx > 2) {
+    alerts.push({
+      id: "responsive-overflow",
+      tone: "warn",
+      text: `Horizontal overflow detected (+${liveTabInfo.responsive.overflowPx}px) — check Mobile & Responsive card.`,
+    });
+  }
   for (const issue of liveTabInfo?.tracking?.qaIssues ?? []) {
     alerts.push({ id: "tracking-qa", tone: "warn", text: issue.text });
   }
@@ -1233,6 +1250,7 @@ const IMPORTANT_HEADERS = [
   "content-encoding",
   "strict-transport-security",
   "content-security-policy",
+  "x-robots-tag",
 ];
 
 /**
@@ -1725,5 +1743,435 @@ export function computeRenewalOpportunity(report, gradeInfo) {
     ctaLabel: "Get $0 moving plan →",
     ctaUrl,
     migrationUrl: migration?.url || null,
+  };
+}
+
+/**
+ * Generates a realistic QA form-fill profile using optional {{domain}} and {{ts}} email template tokens.
+ */
+export function generateQaFormProfile(domain = "example.com", emailPattern = "", now = new Date()) {
+  const cleanDomain = String(domain || "example.com")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//i, "")
+    .split("/")[0]
+    .replace(/^www\./, "") || "example.com";
+
+  const d = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const ts = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
+  const rawPattern = String(emailPattern || "").trim();
+  const email = (rawPattern || "qa+{{domain}}@example.com")
+    .replaceAll("{{domain}}", cleanDomain)
+    .replaceAll("{{ts}}", ts);
+
+  return {
+    firstName: "Alex",
+    lastName: "Morgan",
+    fullName: "Alex Morgan",
+    email,
+    phone: "(949) 555-0194",
+    company: "Northstar Digital",
+    website: `https://${cleanDomain}`,
+    street: "100 Spectrum Center Dr",
+    city: "Irvine",
+    state: "CA",
+    zip: "92618",
+    country: "United States",
+    subject: "Website migration QA test",
+    message: "Automated QA form check — please confirm form delivery and autoresponder.",
+    date: d.toISOString().slice(0, 10),
+    number: "5",
+  };
+}
+
+const SKIP_FIELD_TYPES = new Set([
+  "hidden",
+  "submit",
+  "button",
+  "reset",
+  "image",
+  "file",
+  "password",
+]);
+
+const SENSITIVE_OR_BOT_RE =
+  /captcha|turnstile|recaptcha|hcaptcha|honeypot|hp_field|credit.?card|card.?num|cvv|cvc|cc-number|cc-csc|cc-exp|ssn|social.?security/i;
+
+/**
+ * Classifies a DOM form field to determine which QA value type should be filled (or "skip").
+ */
+export function classifyFormField(meta = {}) {
+  if (!meta || typeof meta !== "object") return "skip";
+  if (meta.hidden || meta.disabled || meta.readonly) return "skip";
+
+  const tag = String(meta.tag || "").toUpperCase();
+  const type = String(meta.type || "text").toLowerCase().trim();
+  if (SKIP_FIELD_TYPES.has(type)) return "skip";
+
+  const bag = [
+    meta.name,
+    meta.id,
+    meta.autocomplete,
+    meta.placeholder,
+    meta.label,
+    meta.ariaLabel,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  if (SENSITIVE_OR_BOT_RE.test(bag)) return "skip";
+  if (tag === "SELECT") return "select";
+  if (type === "radio") return "radio";
+  if (type === "checkbox") return "checkbox";
+  if (tag === "TEXTAREA") return "message";
+  if (type === "email" || /\bemail\b|e-mail/i.test(bag)) return "email";
+  if (type === "tel" || /phone|\btel\b|mobile|cell/i.test(bag)) return "phone";
+  if (type === "url" || /website|\burl\b|domain|homepage/i.test(bag)) return "website";
+  if (type === "date") return "date";
+  if (type === "number") return "number";
+  if (/first.?name|fname|given-name/i.test(bag)) return "firstName";
+  if (/last.?name|lname|family-name|surname/i.test(bag)) return "lastName";
+  if (/full.?name|your.?name|^name$|contact.?name/i.test(bag)) return "fullName";
+  if (/company|organization|\borg\b|business|agency/i.test(bag)) return "company";
+  if (/zip|postal/i.test(bag)) return "zip";
+  if (/city|town/i.test(bag)) return "city";
+  if (/state|province|region/i.test(bag)) return "state";
+  if (/country/i.test(bag)) return "country";
+  if (/address|street/i.test(bag)) return "street";
+  if (/subject|topic/i.test(bag)) return "subject";
+  if (/message|comment|notes|details|inquiry/i.test(bag)) return "message";
+  return "text";
+}
+
+function robotsRuleMatches(pattern, targetPath) {
+  if (!pattern) return false;
+  const escaped = pattern
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\\\$/g, "$")
+    .replace(/\*/g, ".*");
+  const endsAnchor = escaped.endsWith("$");
+  const body = endsAnchor ? escaped.slice(0, -1) : escaped;
+  const regex = new RegExp(`^${body}${endsAnchor ? "$" : ""}`);
+  return regex.test(targetPath);
+}
+
+/**
+ * Evaluates robots.txt Allow/Disallow rules for a specific URL path using RFC 9309 longest match.
+ */
+export function evaluateRobotsTxtForPath(robotsText = "", urlPath = "/") {
+  const pathClean = String(urlPath || "/").startsWith("/") ? String(urlPath || "/") : `/${urlPath}`;
+  if (!robotsText || typeof robotsText !== "string") {
+    return { allowed: true, matchedRule: null, agent: null };
+  }
+
+  const lines = robotsText.split(/\r?\n/);
+  const groups = { googlebot: [], "*": [] };
+  let activeAgents = [];
+
+  for (const rawLine of lines) {
+    const clean = rawLine.split("#")[0].trim();
+    if (!clean) continue;
+    const colon = clean.indexOf(":");
+    if (colon === -1) continue;
+    const directive = clean.slice(0, colon).trim().toLowerCase();
+    const value = clean.slice(colon + 1).trim();
+
+    if (directive === "user-agent") {
+      const ua = value.toLowerCase();
+      if (!activeAgents.length || activeAgents.some((a) => groups[a].length > 0)) {
+        activeAgents = [];
+      }
+      if (ua === "googlebot" || ua === "*") {
+        activeAgents.push(ua);
+      }
+    } else if ((directive === "allow" || directive === "disallow") && activeAgents.length) {
+      if (!value) continue;
+      for (const ua of activeAgents) {
+        groups[ua].push({ type: directive, path: value });
+      }
+    }
+  }
+
+  const selectedAgent = groups.googlebot.length ? "googlebot" : groups["*"].length ? "*" : null;
+  if (!selectedAgent) return { allowed: true, matchedRule: null, agent: null };
+
+  let best = null;
+  for (const rule of groups[selectedAgent]) {
+    if (!robotsRuleMatches(rule.path, pathClean)) continue;
+    const specificity = rule.path.replace(/\*|\$/g, "").length;
+    if (
+      !best ||
+      specificity > best.specificity ||
+      (specificity === best.specificity && rule.type === "allow")
+    ) {
+      best = { ...rule, specificity };
+    }
+  }
+
+  if (!best) return { allowed: true, matchedRule: null, agent: selectedAgent };
+  return {
+    allowed: best.type !== "disallow",
+    matchedRule: `${best.type === "allow" ? "Allow" : "Disallow"}: ${best.path}`,
+    agent: selectedAgent,
+  };
+}
+
+function normalizeCanonicalUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return "";
+  try {
+    const u = new URL(rawUrl.trim());
+    u.hash = "";
+    const p = u.pathname === "/" ? "/" : u.pathname.replace(/\/+$/, "");
+    return `${u.origin.toLowerCase()}${p}${u.search}`;
+  } catch {
+    return rawUrl.trim().toLowerCase().replace(/\/+$/, "");
+  }
+}
+
+/**
+ * Computes full indexability status across Meta Robots, HTTP X-Robots-Tag, robots.txt path rules, and Canonical.
+ */
+export function analyzeIndexability(snapshot = {}, robotsTxt = {}, liveHeaders = null) {
+  const metaRobots = String(snapshot?.robots || "").trim();
+  const metaGooglebot = String(snapshot?.googlebot || "").trim();
+  const combinedMeta = [metaRobots, metaGooglebot].filter(Boolean).join(", ");
+  const metaBlocked = /\bnoindex\b|\bnone\b/i.test(combinedMeta);
+
+  const headerEntries = Array.isArray(liveHeaders?.all) ? liveHeaders.all : [];
+  const xRobotsTag = headerEntries
+    .filter(([k]) => String(k).toLowerCase() === "x-robots-tag")
+    .map(([, v]) => String(v).trim())
+    .join(", ");
+  const headerBlocked = /\bnoindex\b|\bnone\b/i.test(xRobotsTag);
+
+  let pageUrl = String(snapshot?.url || "").trim();
+  let pagePath = "/";
+  let pageDomain = "";
+  try {
+    const parsed = new URL(pageUrl || "https://example.com/");
+    pagePath = `${parsed.pathname}${parsed.search}` || "/";
+    pageDomain = parsed.hostname;
+  } catch {
+    pagePath = "/";
+  }
+
+  const robotsEval =
+    robotsTxt?.status === 200 && robotsTxt?.text
+      ? evaluateRobotsTxtForPath(robotsTxt.text, pagePath)
+      : { allowed: true, matchedRule: null, agent: null };
+
+  const canonicalRaw = String(snapshot?.canonical || "").trim();
+  const pageNorm = normalizeCanonicalUrl(pageUrl);
+  const canonicalNorm = normalizeCanonicalUrl(canonicalRaw);
+  const canonicalMatches = !canonicalRaw ? null : pageNorm === canonicalNorm;
+
+  const isBlocked = metaBlocked || headerBlocked || !robotsEval.allowed;
+  const status = isBlocked
+    ? "blocked"
+    : canonicalMatches === false
+      ? "canonicalized"
+      : "indexable";
+
+  const reasons = [];
+  if (metaBlocked) reasons.push(`Meta tag (${combinedMeta})`);
+  if (headerBlocked) reasons.push(`HTTP X-Robots-Tag (${xRobotsTag})`);
+  if (!robotsEval.allowed) reasons.push(`robots.txt (${robotsEval.matchedRule})`);
+
+  let summary = "Page allows search indexing and matches canonical expectations.";
+  if (status === "blocked") {
+    summary = `Blocked from indexing by ${reasons.join(" + ")}.`;
+  } else if (status === "canonicalized") {
+    summary = `Canonical points to another URL (${canonicalRaw}).`;
+  }
+
+  const signals = [
+    {
+      id: "meta-robots",
+      label: "Meta robots",
+      value: combinedMeta || "index, follow (default)",
+      status: metaBlocked ? "risk" : "ok",
+    },
+    {
+      id: "x-robots-tag",
+      label: "HTTP X-Robots-Tag",
+      value: xRobotsTag || "Not sent",
+      status: headerBlocked ? "risk" : "ok",
+    },
+    {
+      id: "robots-path",
+      label: "robots.txt path",
+      value:
+        robotsTxt?.status === 200
+          ? robotsEval.allowed
+            ? robotsEval.matchedRule
+              ? `Allowed (${robotsEval.matchedRule})`
+              : `Allowed (${pagePath})`
+            : `Blocked (${robotsEval.matchedRule})`
+          : "No robots.txt (allowed)",
+      status: robotsEval.allowed ? "ok" : "risk",
+    },
+    {
+      id: "canonical",
+      label: "Canonical",
+      value: !canonicalRaw
+        ? "Missing rel=canonical"
+        : canonicalMatches
+          ? "Self-canonical ✓"
+          : canonicalRaw,
+      status: !canonicalRaw ? "warn" : canonicalMatches ? "ok" : "warn",
+    },
+  ];
+
+  const cleanDomain = pageDomain.replace(/^www\./, "");
+  return {
+    status,
+    badge:
+      status === "blocked"
+        ? "BLOCKED"
+        : status === "canonicalized"
+          ? "CANONICALIZED"
+          : "INDEXABLE",
+    summary,
+    signals,
+    links: {
+      googleUrlIndex: `https://www.google.com/search?q=${encodeURIComponent(`site:${pageUrl || `https://${cleanDomain}/`}`)}`,
+      googleDomainIndex: `https://www.google.com/search?q=${encodeURIComponent(`site:${cleanDomain}`)}`,
+      richResults: `https://search.google.com/test/rich-results?url=${encodeURIComponent(pageUrl || `https://${cleanDomain}/`)}`,
+      wayback: `https://web.archive.org/web/*/${pageUrl || `https://${cleanDomain}/`}`,
+    },
+  };
+}
+
+/**
+ * Evaluates active-tab responsive breakpoint, viewport meta tag, horizontal overflow, font size, and tap targets.
+ */
+export function analyzeMobileReadiness(responsive = {}) {
+  if (!responsive || typeof responsive !== "object") return null;
+  const innerWidth = cleanMetric(responsive.innerWidth);
+  const innerHeight = cleanMetric(responsive.innerHeight);
+  const scrollWidth = cleanMetric(responsive.scrollWidth);
+  if (!innerWidth) return null;
+
+  const dpr = cleanMetric(responsive.dpr, false) ?? 1;
+  const viewportMeta = String(responsive.viewportMeta || "").trim();
+  const hasViewport = /width\s*=\s*device-width/i.test(viewportMeta);
+  const zoomLocked =
+    /user-scalable\s*=\s*(no|0)/i.test(viewportMeta) ||
+    /maximum-scale\s*=\s*1(\.0+)?\b/i.test(viewportMeta);
+
+  const overflowPx = scrollWidth ? Math.max(0, scrollWidth - innerWidth) : 0;
+  const bodyFontPx = cleanMetric(responsive.bodyFontPx, false);
+  const bodyFontOk = bodyFontPx === null || bodyFontPx >= 14;
+  const smallTapTargets = Math.max(0, cleanMetric(responsive.smallTapTargets) ?? 0);
+  const overflowSelectors = Array.isArray(responsive.overflowSelectors)
+    ? responsive.overflowSelectors.slice(0, 4)
+    : [];
+
+  let breakpoint = "xs";
+  if (innerWidth >= 1536) breakpoint = "2xl";
+  else if (innerWidth >= 1280) breakpoint = "xl";
+  else if (innerWidth >= 1024) breakpoint = "lg";
+  else if (innerWidth >= 768) breakpoint = "md";
+  else if (innerWidth >= 640) breakpoint = "sm";
+
+  const issues = [];
+  if (!hasViewport) issues.push("Missing width=device-width viewport meta tag.");
+  if (overflowPx > 2) issues.push(`Horizontal overflow (+${overflowPx}px wider than viewport).`);
+  if (zoomLocked) issues.push("Viewport disables pinch-to-zoom (user-scalable=no).");
+  if (!bodyFontOk) issues.push(`Small body font (${bodyFontPx}px < 14px).`);
+  if (smallTapTargets > 0) issues.push(`${smallTapTargets} small tap target${smallTapTargets === 1 ? "" : "s"} (<36px).`);
+
+  let status = "ok";
+  if (!hasViewport || overflowPx > 2) status = "risk";
+  else if (zoomLocked || !bodyFontOk || smallTapTargets > 0) status = "warn";
+
+  return {
+    innerWidth,
+    innerHeight,
+    dpr,
+    breakpoint,
+    viewportMeta,
+    hasViewport,
+    zoomLocked,
+    overflowPx,
+    overflowSelectors,
+    bodyFontPx,
+    bodyFontOk,
+    smallTapTargets,
+    status,
+    issues,
+  };
+}
+
+/**
+ * Audits active-tab images for heavy payloads (>300 KB), legacy formats, and missing lazy-loading.
+ */
+export function analyzeMediaAssets(images = [], resourceBytesByUrl = {}) {
+  const list = Array.isArray(images) ? images : [];
+  const bytesMap = resourceBytesByUrl && typeof resourceBytesByUrl === "object" ? resourceBytesByUrl : {};
+  let totalImageBytes = 0;
+  const heavyImages = [];
+  let legacyFormatCount = 0;
+  let missingLazyCount = 0;
+
+  list.forEach((img, idx) => {
+    const src = String(img?.src || "").trim();
+    const bytes = Number(bytesMap[src] || 0);
+    if (bytes > 0) totalImageBytes += bytes;
+
+    if (idx >= 2 && String(img?.loading || "").toLowerCase() !== "lazy") {
+      missingLazyCount += 1;
+    }
+    if (/\.(jpe?g|png|gif)(\?|$)/i.test(src) && bytes > 102_400) {
+      legacyFormatCount += 1;
+    }
+    if (bytes > 307_200) {
+      let name = src;
+      try {
+        name = new URL(src).pathname.split("/").pop() || src;
+      } catch {
+        // Keep raw URL/filename fallback.
+      }
+      heavyImages.push({
+        src,
+        name: name.slice(0, 48),
+        bytes,
+        sizeLabel: formatBytes(bytes),
+      });
+    }
+  });
+
+  heavyImages.sort((a, b) => b.bytes - a.bytes);
+  return {
+    total: list.length,
+    totalImageBytes,
+    totalImageLabel: totalImageBytes > 0 ? formatBytes(totalImageBytes) : "—",
+    heavyImages: heavyImages.slice(0, 5),
+    legacyFormatCount,
+    missingLazyCount,
+  };
+}
+
+const CACHE_BYPASS_COOKIE_RE =
+  /^(?:wordpress_logged_in_|wp-settings-|woocommerce_cart_hash|woocommerce_items_in_cart|wp_woocommerce_session_|phpsessid$|comment_author_)/i;
+
+/**
+ * Classifies a browser cookie for security flags and WordPress/WooCommerce CDN cache-bypass behavior.
+ */
+export function classifyCookie(cookie = {}) {
+  const name = String(cookie?.name || "").trim();
+  const domain = String(cookie?.domain || "").trim();
+  const path = String(cookie?.path || "/").trim() || "/";
+  return {
+    name,
+    domain,
+    path,
+    httpOnly: Boolean(cookie?.httpOnly),
+    secure: Boolean(cookie?.secure),
+    sameSite: String(cookie?.sameSite || "unspecified"),
+    session: Boolean(cookie?.session),
+    bypassesCache: CACHE_BYPASS_COOKIE_RE.test(name),
   };
 }

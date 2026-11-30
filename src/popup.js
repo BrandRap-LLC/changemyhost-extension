@@ -1,4 +1,7 @@
 import {
+  analyzeIndexability,
+  analyzeMediaAssets,
+  analyzeMobileReadiness,
   analyzePageSeo,
   analyzePerformanceVitals,
   analyzeSiteAudit,
@@ -8,6 +11,7 @@ import {
   buildMigrationSnapshot,
   buildRows,
   buildSecurityChecks,
+  classifyCookie,
   computeMigrationDiff,
   computeRenewalOpportunity,
   computeRiskAlerts,
@@ -20,6 +24,7 @@ import {
   formatMarkdownReport,
   formatMigrationProofMarkdown,
   formatPlainTextReport,
+  generateQaFormProfile,
   gradeCtaCopy,
   hostMigrationFor,
   parseResponseHeaders,
@@ -34,6 +39,7 @@ const DNS_PROP_API = "https://changemyhost.com/api/dns-propagation";
 const HISTORY_KEY = "cmh_recent_reports";
 const SNAPSHOTS_KEY = "cmh_migration_snapshots";
 const HIDE_TIPS_KEY = "cmh_hide_migration_tips";
+const QA_FILL_PREFS_KEY = "cmh_qa_fill_prefs";
 const isSidePanelMode = new URLSearchParams(window.location.search).get("mode") === "sidepanel";
 
 const dockSidepanelBtn = document.getElementById("dock-sidepanel-btn");
@@ -50,11 +56,42 @@ const retryBtn = document.getElementById("retry-btn");
 const reportSection = document.getElementById("report-section");
 const reportDomain = document.getElementById("report-domain");
 const gradePill = document.getElementById("grade-pill");
+const fillFormsBtn = document.getElementById("fill-forms-btn");
+const qaSettingsBtn = document.getElementById("qa-settings-btn");
+const qaFillSettings = document.getElementById("qa-fill-settings");
+const qaEmailInput = document.getElementById("qa-email-input");
+const qaConsentCheckbox = document.getElementById("qa-consent-checkbox");
+const screenshotBtn = document.getElementById("screenshot-btn");
 const clearSiteBtn = document.getElementById("clear-site-btn");
 const hoverInspectBtn = document.getElementById("hover-inspect-btn");
 const copyCurlBtn = document.getElementById("copy-curl-btn");
 const bulkTabsBtn = document.getElementById("bulk-tabs-btn");
 const pinBeforeBtn = document.getElementById("pin-before-btn");
+const responsiveCard = document.getElementById("responsive-card");
+const responsiveViewportPill = document.getElementById("responsive-viewport-pill");
+const responsiveGrid = document.getElementById("responsive-grid");
+const responsiveSelectors = document.getElementById("responsive-selectors");
+const presetButtons = Array.from(document.querySelectorAll(".preset-btn"));
+const mediaCard = document.getElementById("media-card");
+const mediaMetaPill = document.getElementById("media-meta-pill");
+const mediaMetrics = document.getElementById("media-metrics");
+const mediaHeavyList = document.getElementById("media-heavy-list");
+const indexabilityCard = document.getElementById("indexability-card");
+const indexabilityBadge = document.getElementById("indexability-badge");
+const indexabilitySummary = document.getElementById("indexability-summary");
+const indexabilitySignals = document.getElementById("indexability-signals");
+const idxGoogleUrl = document.getElementById("idx-google-url");
+const idxGoogleSite = document.getElementById("idx-google-site");
+const idxRichResults = document.getElementById("idx-rich-results");
+const idxWayback = document.getElementById("idx-wayback");
+const brokenLinksCard = document.getElementById("broken-links-card");
+const checkLinksBtn = document.getElementById("check-links-btn");
+const brokenLinksStatus = document.getElementById("broken-links-status");
+const brokenLinksList = document.getElementById("broken-links-list");
+const cookiesCard = document.getElementById("cookies-card");
+const cookiesTitle = document.getElementById("cookies-title");
+const cookiesBypassBadge = document.getElementById("cookies-bypass-badge");
+const cookiesList = document.getElementById("cookies-list");
 const migrationDiffCard = document.getElementById("migration-diff-card");
 const diffSubtitle = document.getElementById("diff-subtitle");
 const diffVerdictPill = document.getElementById("diff-verdict-pill");
@@ -145,6 +182,7 @@ let lastQuery = "";
 let historyCache = [];
 let snapshotsCache = {};
 let hideMigrationTips = false;
+let qaFillPrefs = { emailPattern: "", autoCheckConsent: true };
 let currentDiffState = null;
 let activeTabHost = "";
 let activeTabId = null;
@@ -222,18 +260,42 @@ function setActiveTab(name) {
 async function loadPrefsAndHistory() {
   if (extApi?.storage?.local?.get) {
     try {
-      const data = await extApi.storage.local.get([HISTORY_KEY, SNAPSHOTS_KEY, HIDE_TIPS_KEY]);
+      const data = await extApi.storage.local.get([
+        HISTORY_KEY,
+        SNAPSHOTS_KEY,
+        HIDE_TIPS_KEY,
+        QA_FILL_PREFS_KEY,
+      ]);
       if (Array.isArray(data?.[HISTORY_KEY])) historyCache = data[HISTORY_KEY];
       if (data?.[SNAPSHOTS_KEY] && typeof data[SNAPSHOTS_KEY] === "object") {
         snapshotsCache = data[SNAPSHOTS_KEY];
       }
       hideMigrationTips = Boolean(data?.[HIDE_TIPS_KEY]);
+      if (data?.[QA_FILL_PREFS_KEY] && typeof data[QA_FILL_PREFS_KEY] === "object") {
+        qaFillPrefs = {
+          emailPattern: String(data[QA_FILL_PREFS_KEY].emailPattern || ""),
+          autoCheckConsent: data[QA_FILL_PREFS_KEY].autoCheckConsent !== false,
+        };
+      }
     } catch {
       // Ignore storage access failures outside extension contexts.
     }
   }
+  qaEmailInput.value = qaFillPrefs.emailPattern;
+  qaConsentCheckbox.checked = qaFillPrefs.autoCheckConsent;
   showTipsBtn.classList.toggle("hidden", !hideMigrationTips);
   renderHistory();
+}
+
+async function saveQaFillPrefs(nextPrefs) {
+  qaFillPrefs = nextPrefs;
+  if (extApi?.storage?.local?.set) {
+    try {
+      await extApi.storage.local.set({ [QA_FILL_PREFS_KEY]: nextPrefs });
+    } catch {
+      // Ignore storage failures.
+    }
+  }
 }
 
 async function saveSnapshots(next) {
@@ -454,10 +516,63 @@ async function scanActiveTabLiveInfo(targetDomain) {
       })).slice(0, 400);
 
       const images = Array.from(document.querySelectorAll("img"), (img) => ({
+        src: img.currentSrc || img.getAttribute("src") || "",
         alt: img.getAttribute("alt"),
+        loading: img.getAttribute("loading") || "",
         width: img.getAttribute("width") || (img.naturalWidth ? String(img.naturalWidth) : ""),
         height: img.getAttribute("height") || (img.naturalHeight ? String(img.naturalHeight) : ""),
       })).slice(0, 300);
+
+      const resourceBytesByUrl = safe(() => {
+        const out = {};
+        for (const r of performance.getEntriesByType("resource") || []) {
+          if (r?.name && !out[r.name]) {
+            out[r.name] = Number(r.transferSize || r.encodedBodySize || 0);
+          }
+        }
+        return out;
+      }, {});
+
+      const responsiveSnapshot = safe(() => {
+        const vw = window.innerWidth || 0;
+        const vh = window.innerHeight || 0;
+        const sw = document.documentElement?.scrollWidth || vw;
+        const bodyStyle = document.body ? getComputedStyle(document.body) : null;
+        const bodyFontPx = bodyStyle ? parseFloat(bodyStyle.fontSize) || null : null;
+        const overflowSelectors = [];
+        let smallTapTargets = 0;
+        if (vw > 0) {
+          const allEls = Array.from(document.querySelectorAll("body *")).slice(0, 250);
+          for (const el of allEls) {
+            const st = getComputedStyle(el);
+            if (st.display === "none" || st.visibility === "hidden") continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) continue;
+            if (rect.right > vw + 1 && overflowSelectors.length < 4) {
+              const idPart = el.id ? `#${el.id}` : "";
+              const clsPart =
+                typeof el.className === "string" && el.className.trim()
+                  ? `.${el.className.trim().split(/\s+/).slice(0, 2).join(".")}`
+                  : "";
+              const sel = `${el.tagName.toLowerCase()}${idPart}${clsPart}`;
+              if (!overflowSelectors.includes(sel)) overflowSelectors.push(sel);
+            }
+            if ((el.tagName === "A" || el.tagName === "BUTTON") && (rect.width < 36 || rect.height < 36)) {
+              smallTapTargets += 1;
+            }
+          }
+        }
+        return {
+          innerWidth: vw,
+          innerHeight: vh,
+          scrollWidth: sw,
+          dpr: window.devicePixelRatio || 1,
+          viewportMeta: attr('meta[name="viewport"]', "content"),
+          bodyFontPx,
+          smallTapTargets,
+          overflowSelectors,
+        };
+      }, null);
 
       const wordCount = safe(
         () => ((document.body?.innerText || "").trim().match(/\S+/g) || []).length,
@@ -557,6 +672,7 @@ async function scanActiveTabLiveInfo(targetDomain) {
           description: attr('meta[name="description"]', "content"),
           canonical: document.querySelector('link[rel="canonical"]')?.href || "",
           robots: attr('meta[name="robots"]', "content"),
+          googlebot: attr('meta[name="googlebot"]', "content"),
           h1Count: headings.filter((h) => h.tag === "H1").length,
           ogTitle: attr('meta[property="og:title"]', "content"),
           ogImage: attr('meta[property="og:image"]', "content"),
@@ -570,6 +686,8 @@ async function scanActiveTabLiveInfo(targetDomain) {
         rawHeaders,
         designSnapshot: { fonts, colors },
         perfSnapshot,
+        responsiveSnapshot,
+        resourceBytesByUrl,
         trackingSnapshot: {
           pageHost: window.location.hostname,
           urls,
@@ -591,14 +709,18 @@ async function scanActiveTabLiveInfo(targetDomain) {
 
     const payload = res?.[0]?.result;
     if (!payload?.snapshot) return null;
+    const liveHeaders = parseResponseHeaders(payload.rawHeaders);
     return {
       ...parseWpAssetsFromUrls(payload.snapshot.urls, payload.snapshot.protocol),
       stack: detectTechAndPixels(payload.snapshot),
       audit: analyzeSiteAudit(payload.snapshot, payload.siteFiles),
+      indexability: analyzeIndexability(payload.snapshot, payload.siteFiles?.robotsTxt, liveHeaders),
       seo: analyzePageSeo(payload.snapshot),
       design: analyzeTypographyAndColors(payload.designSnapshot),
-      liveHeaders: parseResponseHeaders(payload.rawHeaders),
+      liveHeaders,
       vitals: analyzePerformanceVitals(payload.perfSnapshot),
+      responsive: analyzeMobileReadiness(payload.responsiveSnapshot),
+      media: analyzeMediaAssets(payload.snapshot.images, payload.resourceBytesByUrl),
       tracking: analyzeTracking(payload.trackingSnapshot),
     };
   } catch {
@@ -801,14 +923,20 @@ function renderStackTab(report, liveTabInfo) {
 }
 
 function renderSeoTab(report, liveTabInfo) {
+  clearNode(indexabilitySignals);
   clearNode(seoStats);
   clearNode(guardrailList);
   clearNode(headingOutlineList);
   clearNode(schemaChips);
+  clearNode(brokenLinksList);
+  brokenLinksList.classList.add("hidden");
+  brokenLinksStatus.textContent = "Scan up to 50 internal links on this tab for 404/500 errors.";
 
   const hasLive = Boolean(liveTabInfo?.audit && liveTabInfo?.seo);
   if (!hasLive) {
-    seoTabNote.textContent = `Open ${report?.domain || "this site"} in the active tab to inspect SERP card, H1–H6 tree, guardrails, and page overlays.`;
+    indexabilityCard.classList.add("hidden");
+    brokenLinksCard.classList.add("hidden");
+    seoTabNote.textContent = `Open ${report?.domain || "this site"} in the active tab to inspect indexability, SERP card, H1–H6 tree, guardrails, and page overlays.`;
     seoTabNote.classList.remove("hidden");
     serpCard.classList.add("hidden");
     seoStats.classList.add("hidden");
@@ -829,6 +957,35 @@ function renderSeoTab(report, liveTabInfo) {
 
   for (const btn of overlayButtons) btn.disabled = false;
   seoTabNote.classList.add("hidden");
+
+  const idx = liveTabInfo.indexability;
+  if (idx) {
+    const badgeCls =
+      idx.status === "blocked" ? "tone-slow" : idx.status === "canonicalized" ? "tone-ok" : "tone-fast";
+    indexabilityBadge.className = `badge ${badgeCls}`;
+    indexabilityBadge.textContent = idx.badge;
+    indexabilitySummary.textContent = idx.summary;
+    for (const sig of idx.signals) {
+      const li = document.createElement("li");
+      li.className = "sec-row";
+      const left = document.createElement("span");
+      left.textContent = `${sig.label}: ${sig.value}`;
+      const badge = document.createElement("span");
+      badge.className = `badge ${sig.status === "ok" ? "tone-fast" : sig.status === "risk" ? "tone-slow" : "tone-ok"}`;
+      badge.textContent = sig.status === "ok" ? "Pass" : sig.status === "risk" ? "Blocked" : "Note";
+      li.appendChild(left);
+      li.appendChild(badge);
+      indexabilitySignals.appendChild(li);
+    }
+    idxGoogleUrl.href = idx.links.googleUrlIndex;
+    idxGoogleSite.href = idx.links.googleDomainIndex;
+    idxRichResults.href = idx.links.richResults;
+    idxWayback.href = idx.links.wayback;
+    indexabilityCard.classList.remove("hidden");
+  } else {
+    indexabilityCard.classList.add("hidden");
+  }
+  brokenLinksCard.classList.remove("hidden");
 
   const seo = liveTabInfo.seo;
   serpUrl.textContent = seo.serp.url;
@@ -1018,6 +1175,81 @@ function renderSecurityTab(report, liveTabInfo) {
       li.appendChild(badge);
       exposureList.appendChild(li);
     }
+  }
+
+  renderCookiesCard(report?.domain);
+}
+
+async function renderCookiesCard(domain) {
+  clearNode(cookiesList);
+  if (!domain || !extApi?.cookies?.getAll) {
+    cookiesCard.classList.add("hidden");
+    return;
+  }
+  try {
+    const rawCookies = await extApi.cookies.getAll({ domain });
+    const cookies = rawCookies.map(classifyCookie);
+    cookiesTitle.textContent = `Cookies (${cookies.length})`;
+    const bypassCount = cookies.filter((c) => c.bypassesCache).length;
+    if (bypassCount > 0) {
+      cookiesBypassBadge.textContent = `${bypassCount} cache-bypass`;
+      cookiesBypassBadge.classList.remove("hidden");
+    } else {
+      cookiesBypassBadge.classList.add("hidden");
+    }
+
+    if (!cookies.length) {
+      const li = document.createElement("li");
+      li.className = "sec-muted";
+      li.textContent = "No cookies set for this domain.";
+      cookiesList.appendChild(li);
+    } else {
+      for (const c of cookies.slice(0, 30)) {
+        const li = document.createElement("li");
+        li.className = "cookie-row";
+
+        const meta = document.createElement("div");
+        meta.className = "cookie-meta";
+        const nameEl = document.createElement("span");
+        nameEl.className = "cookie-name";
+        nameEl.textContent = c.name;
+        const flags = document.createElement("span");
+        flags.className = "cookie-flags";
+        flags.textContent = `${c.httpOnly ? "HttpOnly · " : ""}${c.secure ? "Secure · " : ""}SameSite=${c.sameSite}${c.session ? " · Session" : ""}`;
+        meta.appendChild(nameEl);
+        meta.appendChild(flags);
+
+        const acts = document.createElement("div");
+        acts.className = "cookie-actions";
+        if (c.bypassesCache) {
+          const bp = document.createElement("span");
+          bp.className = "badge tone-ok";
+          bp.textContent = "Cache bypass";
+          acts.appendChild(bp);
+        }
+        if (extApi.cookies.remove) {
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "cookie-del-btn";
+          del.title = `Delete cookie ${c.name}`;
+          del.textContent = "×";
+          del.addEventListener("click", async () => {
+            const proto = c.secure ? "https://" : "http://";
+            const dom = String(c.domain || domain).replace(/^\./, "");
+            await extApi.cookies.remove({ url: `${proto}${dom}${c.path || "/"}`, name: c.name }).catch(() => {});
+            await renderCookiesCard(domain);
+          });
+          acts.appendChild(del);
+        }
+
+        li.appendChild(meta);
+        li.appendChild(acts);
+        cookiesList.appendChild(li);
+      }
+    }
+    cookiesCard.classList.remove("hidden");
+  } catch {
+    cookiesCard.classList.add("hidden");
   }
 }
 
@@ -1265,6 +1497,128 @@ function renderRenewalCard(report, gradeInfo) {
   renewalCard.classList.remove("hidden");
 }
 
+function renderResponsiveCard(report, liveTabInfo) {
+  const r = liveTabInfo?.responsive;
+  clearNode(responsiveGrid);
+  clearNode(responsiveSelectors);
+
+  if (!r) {
+    responsiveCard.classList.add("hidden");
+    return;
+  }
+
+  responsiveViewportPill.textContent = `${r.innerWidth}×${r.innerHeight} · ${r.breakpoint} · ${r.dpr}x`;
+  responsiveViewportPill.className = `badge ${
+    r.status === "ok" ? "tone-fast" : r.status === "risk" ? "tone-slow" : "tone-ok"
+  }`;
+  responsiveViewportPill.classList.remove("hidden");
+
+  const cells = [
+    [
+      "Viewport meta",
+      !r.hasViewport
+        ? "Missing device-width ✗"
+        : r.zoomLocked
+          ? "Zoom locked (avoid user-scalable=no)"
+          : "device-width ✓",
+    ],
+    [
+      "Horizontal overflow",
+      r.overflowPx > 2 ? `+${r.overflowPx}px overflow ✗` : "0px ✓",
+    ],
+    [
+      "Body font size",
+      r.bodyFontPx !== null ? `${r.bodyFontPx}px ${r.bodyFontOk ? "✓" : "(<14px)"}` : "—",
+    ],
+    [
+      "Small tap targets",
+      r.smallTapTargets > 0 ? `${r.smallTapTargets} under 36px` : "None ✓",
+    ],
+  ];
+
+  for (const [label, value] of cells) {
+    const cell = document.createElement("div");
+    cell.className = "diff-cell";
+    const lbl = document.createElement("span");
+    lbl.className = "diff-cell-lbl";
+    lbl.textContent = label;
+    const val = document.createElement("span");
+    val.className = "diff-cell-val";
+    val.textContent = value;
+    cell.appendChild(lbl);
+    cell.appendChild(val);
+    responsiveGrid.appendChild(cell);
+  }
+
+  if (r.overflowSelectors.length) {
+    for (const sel of r.overflowSelectors) {
+      addChip(responsiveSelectors, sel, "stack-chip-warn");
+    }
+    responsiveSelectors.classList.remove("hidden");
+  } else {
+    responsiveSelectors.classList.add("hidden");
+  }
+
+  for (const btn of presetButtons) {
+    btn.dataset.targetUrl = activeTabUrl || `https://${report?.domain || ""}/`;
+  }
+  responsiveCard.classList.remove("hidden");
+}
+
+function renderMediaCard(liveTabInfo) {
+  const m = liveTabInfo?.media;
+  clearNode(mediaMetrics);
+  clearNode(mediaHeavyList);
+
+  if (!m || !m.total) {
+    mediaCard.classList.add("hidden");
+    return;
+  }
+
+  mediaMetaPill.textContent = `${m.total} imgs · ${m.totalImageLabel}`;
+  mediaMetaPill.className = `badge ${m.heavyImages.length ? "tone-ok" : "tone-fast"}`;
+  mediaMetaPill.classList.remove("hidden");
+
+  const stats = [
+    [">300 KB", String(m.heavyImages.length), m.heavyImages.length ? "poor" : "good"],
+    ["Legacy fmt", String(m.legacyFormatCount), m.legacyFormatCount ? "warn" : "good"],
+    ["No lazy", String(m.missingLazyCount), m.missingLazyCount > 4 ? "warn" : "good"],
+  ];
+  for (const [label, value, status] of stats) {
+    const tile = document.createElement("div");
+    tile.className = `vital-tile is-${status}`;
+    const lbl = document.createElement("span");
+    lbl.className = "vital-label";
+    lbl.textContent = label;
+    const val = document.createElement("span");
+    val.className = "vital-value";
+    val.textContent = value;
+    tile.appendChild(lbl);
+    tile.appendChild(val);
+    mediaMetrics.appendChild(tile);
+  }
+
+  if (m.heavyImages.length) {
+    for (const img of m.heavyImages) {
+      const li = document.createElement("li");
+      li.className = "sec-row";
+      const left = document.createElement("span");
+      left.className = "sec-hop-url";
+      left.textContent = img.name;
+      const badge = document.createElement("span");
+      badge.className = "badge tone-slow";
+      badge.textContent = img.sizeLabel;
+      li.appendChild(left);
+      li.appendChild(badge);
+      mediaHeavyList.appendChild(li);
+    }
+    mediaHeavyList.classList.remove("hidden");
+  } else {
+    mediaHeavyList.classList.add("hidden");
+  }
+  mediaCard.classList.remove("hidden");
+}
+
 function renderReport(report, liveTabInfo = null) {
   currentReport = report;
   currentLiveTabInfo = liveTabInfo;
@@ -1333,6 +1687,8 @@ function renderReport(report, liveTabInfo = null) {
   renderSeoTab(report, liveTabInfo);
   renderSecurityTab(report, liveTabInfo);
   renderVitalsCard(liveTabInfo);
+  renderResponsiveCard(report, liveTabInfo);
+  renderMediaCard(liveTabInfo);
   renderMigrationDiffCard(report, liveTabInfo);
   renderRenewalCard(report, gradeInfo);
 
@@ -1813,6 +2169,28 @@ for (const btn of overlayButtons) {
               badge.textContent = h.tagName;
               h.prepend(badge);
             }
+          } else if (m === "overflow") {
+            style.textContent =
+              "[data-cmh-overflow='1'] { outline: 3px solid #ec4899 !important; outline-offset: -1px !important; } [data-cmh-badge='overflow'] { display:inline-block;margin-right:4px;padding:1px 5px;border-radius:4px;background:#ec4899;color:#ffffff;font:800 10px/1.2 monospace; }";
+            const vw = window.innerWidth || 0;
+            for (const old of document.querySelectorAll("[data-cmh-overflow]")) {
+              old.removeAttribute("data-cmh-overflow");
+            }
+            if (on && vw > 0) {
+              for (const el of Array.from(document.querySelectorAll("body *")).slice(0, 400)) {
+                const st = getComputedStyle(el);
+                if (st.display === "none" || st.visibility === "hidden") continue;
+                const rect = el.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0 && rect.right > vw + 1) {
+                  el.setAttribute("data-cmh-overflow", "1");
+                }
+              }
+            }
+          }
+          if (!on && m === "overflow") {
+            for (const old of document.querySelectorAll("[data-cmh-overflow]")) {
+              old.removeAttribute("data-cmh-overflow");
+            }
           }
           document.head.appendChild(style);
         },
@@ -1820,6 +2198,312 @@ for (const btn of overlayButtons) {
       .catch(() => {});
   });
 }
+
+async function fillActiveTabForms() {
+  if (!activeTabId || !extApi?.scripting?.executeScript) return;
+  const domain = currentReport?.domain || activeTabHost || "example.com";
+  const profile = generateQaFormProfile(domain, qaFillPrefs.emailPattern);
+  const autoCheckConsent = qaFillPrefs.autoCheckConsent !== false;
+  const orig = "Fill forms";
+  fillFormsBtn.disabled = true;
+
+  try {
+    const res = await extApi.scripting.executeScript({
+      target: { tabId: activeTabId },
+      args: [profile, autoCheckConsent],
+      func: (prof, checkConsent) => {
+        const SKIP_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "file", "password"]);
+        const SKIP_RE =
+          /captcha|turnstile|recaptcha|hcaptcha|honeypot|hp_field|credit.?card|card.?num|cvv|cvc|cc-number|cc-csc|cc-exp|ssn|social.?security/i;
+
+        const labelTextFor = (el) => {
+          if (el.id) {
+            const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+            if (lbl?.textContent) return lbl.textContent.trim();
+          }
+          return el.closest("label")?.textContent?.trim() || "";
+        };
+
+        const kindOf = (el) => {
+          const st = getComputedStyle(el);
+          if (st.display === "none" || st.visibility === "hidden") return "skip";
+          if (el.disabled || el.readOnly) return "skip";
+          const type = String(el.type || "text").toLowerCase().trim();
+          if (SKIP_TYPES.has(type)) return "skip";
+          const bag = [
+            el.name,
+            el.id,
+            el.getAttribute("autocomplete"),
+            el.getAttribute("placeholder"),
+            el.getAttribute("aria-label"),
+            labelTextFor(el),
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          if (SKIP_RE.test(bag)) return "skip";
+          if (el.tagName === "SELECT") return "select";
+          if (type === "radio") return "radio";
+          if (type === "checkbox") return "checkbox";
+          if (el.tagName === "TEXTAREA") return "message";
+          if (type === "email" || /\bemail\b|e-mail/i.test(bag)) return "email";
+          if (type === "tel" || /phone|\btel\b|mobile|cell/i.test(bag)) return "phone";
+          if (type === "url" || /website|\burl\b|domain|homepage/i.test(bag)) return "website";
+          if (type === "date") return "date";
+          if (type === "number") return "number";
+          if (/first.?name|fname|given-name/i.test(bag)) return "firstName";
+          if (/last.?name|lname|family-name|surname/i.test(bag)) return "lastName";
+          if (/full.?name|your.?name|^name$|contact.?name/i.test(bag)) return "fullName";
+          if (/company|organization|\borg\b|business|agency/i.test(bag)) return "company";
+          if (/zip|postal/i.test(bag)) return "zip";
+          if (/city|town/i.test(bag)) return "city";
+          if (/state|province|region/i.test(bag)) return "state";
+          if (/country/i.test(bag)) return "country";
+          if (/address|street/i.test(bag)) return "street";
+          if (/subject|topic/i.test(bag)) return "subject";
+          if (/message|comment|notes|details|inquiry/i.test(bag)) return "message";
+          return "text";
+        };
+
+        const setNativeVal = (el, val) => {
+          const proto =
+            el.tagName === "TEXTAREA"
+              ? HTMLTextAreaElement.prototype
+              : el.tagName === "SELECT"
+                ? HTMLSelectElement.prototype
+                : HTMLInputElement.prototype;
+          const desc = Object.getOwnPropertyDescriptor(proto, "value");
+          if (desc?.set) desc.set.call(el, val);
+          else el.value = val;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+          el.dispatchEvent(new Event("blur", { bubbles: true }));
+        };
+
+        let filled = 0;
+        const radioHandled = new Set();
+        for (const el of document.querySelectorAll("input, textarea, select")) {
+          const k = kindOf(el);
+          if (k === "skip") continue;
+
+          if (k === "select") {
+            const opts = Array.from(el.options || []);
+            const pick = opts.find((o, i) => i > 0 && !o.disabled && o.value) || opts.find((o) => !o.disabled && o.value);
+            if (pick) {
+              setNativeVal(el, pick.value);
+              filled += 1;
+            }
+          } else if (k === "radio") {
+            const rName = el.name || el.id || String(filled);
+            if (!radioHandled.has(rName)) {
+              radioHandled.add(rName);
+              el.checked = true;
+              el.dispatchEvent(new Event("change", { bubbles: true }));
+              filled += 1;
+            }
+          } else if (k === "checkbox") {
+            if (checkConsent || el.required) {
+              el.checked = true;
+              el.dispatchEvent(new Event("change", { bubbles: true }));
+              filled += 1;
+            }
+          } else {
+            const val = prof[k] || "QA Test Input";
+            setNativeVal(el, val);
+            filled += 1;
+          }
+        }
+        return filled;
+      },
+    });
+    const count = Number(res?.[0]?.result ?? 0);
+    fillFormsBtn.textContent = count > 0 ? `Filled ${count}!` : "No forms";
+  } catch {
+    fillFormsBtn.textContent = "Failed";
+  } finally {
+    setTimeout(() => {
+      fillFormsBtn.textContent = orig;
+      fillFormsBtn.disabled = false;
+    }, 1600);
+  }
+}
+
+fillFormsBtn.addEventListener("click", fillActiveTabForms);
+
+qaSettingsBtn.addEventListener("click", () => {
+  const hidden = qaFillSettings.classList.toggle("hidden");
+  qaSettingsBtn.setAttribute("aria-expanded", hidden ? "false" : "true");
+  qaSettingsBtn.classList.toggle("is-active", !hidden);
+});
+
+qaFillSettings.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await saveQaFillPrefs({
+    emailPattern: qaEmailInput.value.trim(),
+    autoCheckConsent: qaConsentCheckbox.checked,
+  });
+  const btn = qaFillSettings.querySelector('button[type="submit"]');
+  if (btn) {
+    btn.textContent = "Saved!";
+    setTimeout(() => {
+      btn.textContent = "Save";
+      qaFillSettings.classList.add("hidden");
+      qaSettingsBtn.classList.remove("is-active");
+      qaSettingsBtn.setAttribute("aria-expanded", "false");
+    }, 700);
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.altKey && e.shiftKey && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    fillActiveTabForms();
+  }
+});
+
+screenshotBtn.addEventListener("click", async () => {
+  if (!extApi?.tabs?.captureVisibleTab) return;
+  const orig = screenshotBtn.textContent;
+  screenshotBtn.disabled = true;
+  screenshotBtn.textContent = "Capturing…";
+  try {
+    const dataUrl = await extApi.tabs.captureVisibleTab(null, { format: "png" });
+    if (!dataUrl) throw new Error("empty capture");
+    const slug = (currentReport?.domain || activeTabHost || "page").replace(/[^a-z0-9.-]+/gi, "-");
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = `cmh-${slug}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    screenshotBtn.textContent = "Saved PNG!";
+  } catch {
+    screenshotBtn.textContent = "Failed";
+  } finally {
+    setTimeout(() => {
+      screenshotBtn.textContent = orig;
+      screenshotBtn.disabled = false;
+    }, 1500);
+  }
+});
+
+for (const btn of presetButtons) {
+  btn.addEventListener("click", async () => {
+    const w = Number(btn.dataset.w) || 390;
+    const h = Number(btn.dataset.h) || 844;
+    const targetUrl = btn.dataset.targetUrl || activeTabUrl || `https://${currentReport?.domain || "changemyhost.com"}/`;
+    if (extApi?.windows?.create) {
+      await extApi.windows.create({ url: targetUrl, width: w, height: h, type: "popup" }).catch(() => {});
+    } else {
+      window.open(targetUrl, "_blank", `noopener,width=${w},height=${h}`);
+    }
+  });
+}
+
+checkLinksBtn.addEventListener("click", async () => {
+  if (!activeTabId || !extApi?.scripting?.executeScript) return;
+  const orig = checkLinksBtn.textContent;
+  checkLinksBtn.disabled = true;
+  checkLinksBtn.textContent = "Scanning…";
+  clearNode(brokenLinksList);
+  brokenLinksList.classList.add("hidden");
+  brokenLinksStatus.textContent = "Testing up to 50 internal links on this tab…";
+
+  try {
+    const res = await extApi.scripting.executeScript({
+      target: { tabId: activeTabId },
+      func: async () => {
+        for (const old of document.querySelectorAll('[data-cmh-badge="broken"]')) old.remove();
+        document.getElementById("__cmh_broken_style__")?.remove();
+
+        const origin = window.location.origin;
+        const map = new Map();
+        let skippedExternal = 0;
+        for (const a of document.querySelectorAll("a[href]")) {
+          const raw = (a.getAttribute("href") || "").trim();
+          if (!raw || raw.startsWith("#") || /^mailto:|^tel:|^javascript:/i.test(raw)) continue;
+          try {
+            const u = new URL(raw, window.location.href);
+            if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+            if (u.origin !== origin) {
+              skippedExternal += 1;
+              continue;
+            }
+            const clean = `${u.origin}${u.pathname}${u.search}`;
+            if (!map.has(clean) && map.size < 50) {
+              map.set(clean, { els: [a], text: (a.textContent || "").trim().slice(0, 50) || u.pathname });
+            } else if (map.has(clean)) {
+              map.get(clean).els.push(a);
+            }
+          } catch {
+            // Skip invalid URLs.
+          }
+        }
+
+        const targets = Array.from(map.entries());
+        const broken = [];
+        let idx = 0;
+        const worker = async () => {
+          while (idx < targets.length) {
+            const current = targets[idx++];
+            const [url, info] = current;
+            let status = 0;
+            try {
+              let r = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(4000) });
+              if (r.status === 405 || r.status === 501) {
+                r = await fetch(url, { method: "GET", signal: AbortSignal.timeout(4000) });
+              }
+              status = r.status;
+            } catch {
+              status = 0;
+            }
+            if (status === 0 || status >= 400) {
+              broken.push({ url: url.replace(origin, "") || "/", status: status || "ERR", text: info.text });
+              for (const el of info.els) {
+                el.style.outline = "2px dashed #dc2626";
+                const b = document.createElement("span");
+                b.setAttribute("data-cmh-badge", "broken");
+                b.style.cssText =
+                  "display:inline-block;margin-left:4px;padding:1px 4px;border-radius:4px;background:#dc2626;color:#fff;font:800 10px/1.2 monospace;";
+                b.textContent = String(status || "ERR");
+                el.appendChild(b);
+              }
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(6, Math.max(1, targets.length)) }, () => worker()));
+        return { checked: targets.length, broken, skippedExternal };
+      },
+    });
+    const out = res?.[0]?.result;
+    if (!out) {
+      brokenLinksStatus.textContent = "Could not scan links on this tab.";
+      return;
+    }
+    brokenLinksStatus.textContent = `Checked ${out.checked} internal links (${out.skippedExternal} external skipped) · ${out.broken.length} broken`;
+    if (out.broken.length) {
+      for (const item of out.broken.slice(0, 20)) {
+        const li = document.createElement("li");
+        li.className = "sec-row";
+        const left = document.createElement("span");
+        left.className = "sec-hop-url";
+        left.textContent = item.url;
+        const badge = document.createElement("span");
+        badge.className = "badge tone-slow";
+        badge.textContent = String(item.status);
+        li.appendChild(left);
+        li.appendChild(badge);
+        brokenLinksList.appendChild(li);
+      }
+      brokenLinksList.classList.remove("hidden");
+    }
+  } catch {
+    brokenLinksStatus.textContent = "Link check blocked on this page.";
+  } finally {
+    checkLinksBtn.textContent = orig;
+    checkLinksBtn.disabled = false;
+  }
+});
 
 exportCsvBtn.addEventListener("click", (e) => {
   e.preventDefault();

@@ -4,6 +4,9 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  analyzeIndexability,
+  analyzeMediaAssets,
+  analyzeMobileReadiness,
   analyzePageSeo,
   analyzePerformanceVitals,
   analyzeSiteAudit,
@@ -13,11 +16,14 @@ import {
   buildMigrationSnapshot,
   buildRows,
   buildSecurityChecks,
+  classifyCookie,
+  classifyFormField,
   computeMigrationDiff,
   computeRenewalOpportunity,
   computeRiskAlerts,
   computeSiteGrade,
   detectTechAndPixels,
+  evaluateRobotsTxtForPath,
   externalToolLinks,
   extractHostname,
   formatCurlCommand,
@@ -25,6 +31,7 @@ import {
   formatMarkdownReport,
   formatMigrationProofMarkdown,
   formatPlainTextReport,
+  generateQaFormProfile,
   gradeCtaCopy,
   hostMigrationFor,
   parseResponseHeaders,
@@ -588,10 +595,127 @@ test("computeRenewalOpportunity flags shock hosts and slow sites while staying s
   assert.match(slowCustom?.badge ?? "", /920 ms TTFB/);
 });
 
+test("generateQaFormProfile and classifyFormField support QA tokens and skip bots/passwords/cards", () => {
+  const fixedDate = new Date("2026-11-30T15:05:00Z");
+  const def = generateQaFormProfile("https://www.AcmeDental.com/contact/", "", fixedDate);
+  assert.equal(def.email, "qa+acmedental.com@example.com");
+  assert.equal(def.website, "https://acmedental.com");
+
+  const custom = generateQaFormProfile("client.io", "samyar+{{domain}}+{{ts}}@agency.com", fixedDate);
+  assert.equal(custom.email, "samyar+client.io+202611301505@agency.com");
+
+  assert.equal(classifyFormField({ type: "email", name: "your-email" }), "email");
+  assert.equal(classifyFormField({ type: "text", name: "fname", label: "First Name" }), "firstName");
+  assert.equal(classifyFormField({ type: "tel", name: "phone_num" }), "phone");
+  assert.equal(classifyFormField({ tag: "SELECT", name: "service" }), "select");
+  assert.equal(classifyFormField({ type: "checkbox", name: "agree_terms" }), "checkbox");
+  assert.equal(classifyFormField({ type: "password", name: "pw" }), "skip");
+  assert.equal(classifyFormField({ type: "hidden", name: "token" }), "skip");
+  assert.equal(classifyFormField({ type: "text", name: "cf-turnstile-response" }), "skip");
+  assert.equal(classifyFormField({ type: "text", name: "cc-number", autocomplete: "cc-number" }), "skip");
+  assert.equal(classifyFormField({ type: "text", name: "honeypot", hidden: false }), "skip");
+});
+
+test("evaluateRobotsTxtForPath and analyzeIndexability handle meta noindex, X-Robots-Tag, longest-match Allow, and canonicals", () => {
+  const txt = [
+    "User-agent: *",
+    "Disallow: /wp-admin/",
+    "Disallow: /staging",
+    "Allow: /staging/public-demo",
+  ].join("\n");
+
+  assert.equal(evaluateRobotsTxtForPath(txt, "/wp-admin/post.php").allowed, false);
+  assert.equal(evaluateRobotsTxtForPath(txt, "/staging/secret").allowed, false);
+  assert.equal(evaluateRobotsTxtForPath(txt, "/staging/public-demo/page").allowed, true);
+  assert.equal(evaluateRobotsTxtForPath(txt, "/pricing/").allowed, true);
+
+  const hdrBlocked = analyzeIndexability(
+    { url: "https://example.com/pricing/", canonical: "https://example.com/pricing" },
+    { status: 200, text: txt },
+    { all: [["x-robots-tag", "noindex, nofollow"]] },
+  );
+  assert.equal(hdrBlocked.status, "blocked");
+  assert.equal(hdrBlocked.badge, "BLOCKED");
+  assert.match(hdrBlocked.summary, /X-Robots-Tag/);
+  assert.match(hdrBlocked.links.googleUrlIndex, /site%3Ahttps/);
+
+  const canonicalized = analyzeIndexability(
+    { url: "https://example.com/landing/?utm=1", canonical: "https://example.com/canonical-page/" },
+    { status: 200, text: txt },
+    null,
+  );
+  assert.equal(canonicalized.status, "canonicalized");
+
+  const ok = analyzeIndexability(
+    { url: "https://example.com/about/", canonical: "https://example.com/about" },
+    { status: 200, text: txt },
+    null,
+  );
+  assert.equal(ok.status, "indexable");
+});
+
+test("analyzeMobileReadiness detects overflow, missing viewport, small fonts, and tap targets", () => {
+  const clean = analyzeMobileReadiness({
+    innerWidth: 390,
+    innerHeight: 844,
+    scrollWidth: 390,
+    dpr: 2,
+    viewportMeta: "width=device-width, initial-scale=1",
+    bodyFontPx: 16,
+    smallTapTargets: 0,
+    overflowSelectors: [],
+  });
+  assert.equal(clean.status, "ok");
+  assert.equal(clean.breakpoint, "xs");
+  assert.equal(clean.overflowPx, 0);
+
+  const broken = analyzeMobileReadiness({
+    innerWidth: 390,
+    innerHeight: 844,
+    scrollWidth: 448,
+    dpr: 2,
+    viewportMeta: "",
+    bodyFontPx: 12,
+    smallTapTargets: 4,
+    overflowSelectors: ["table.pricing"],
+  });
+  assert.equal(broken.status, "risk");
+  assert.equal(broken.hasViewport, false);
+  assert.equal(broken.overflowPx, 58);
+  assert.equal(broken.bodyFontOk, false);
+  assert.equal(broken.smallTapTargets, 4);
+  assert.equal(broken.overflowSelectors[0], "table.pricing");
+});
+
+test("analyzeMediaAssets and classifyCookie flag heavy media and cache-bypass cookies", () => {
+  const media = analyzeMediaAssets(
+    [
+      { src: "https://ex.com/hero.webp", loading: "eager" },
+      { src: "https://ex.com/logo.svg", loading: "eager" },
+      { src: "https://ex.com/photo.jpg", loading: "" },
+      { src: "https://ex.com/banner.png", loading: "lazy" },
+    ],
+    {
+      "https://ex.com/hero.webp": 50_000,
+      "https://ex.com/photo.jpg": 420_000,
+      "https://ex.com/banner.png": 150_000,
+    },
+  );
+  assert.equal(media.total, 4);
+  assert.equal(media.heavyImages.length, 1);
+  assert.equal(media.heavyImages[0].name, "photo.jpg");
+  assert.equal(media.legacyFormatCount, 2);
+  assert.equal(media.missingLazyCount, 1);
+
+  assert.equal(classifyCookie({ name: "woocommerce_cart_hash", httpOnly: true, secure: true }).bypassesCache, true);
+  assert.equal(classifyCookie({ name: "wordpress_logged_in_abc" }).bypassesCache, true);
+  assert.equal(classifyCookie({ name: "_ga", sameSite: "lax" }).bypassesCache, false);
+});
+
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {
   const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
-  assert.equal(chromeManifest.version, "1.5.0");
+  assert.equal(chromeManifest.version, "1.6.0");
   assert.ok(chromeManifest.description.length <= 112);
   assert.deepEqual(chromeManifest.permissions, [
     "activeTab",
@@ -606,7 +730,7 @@ test("build artifacts exist and manifests are valid for Chrome, Firefox, and Saf
   assert.equal(chromeManifest.background?.service_worker, "background.js");
 
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
-  assert.equal(ffManifest.version, "1.5.0");
+  assert.equal(ffManifest.version, "1.6.0");
   assert.deepEqual(ffManifest.optional_permissions, ["tabs"]);
   assert.equal(ffManifest.permissions.includes("sidePanel"), false);
   assert.equal(ffManifest.side_panel, undefined);
