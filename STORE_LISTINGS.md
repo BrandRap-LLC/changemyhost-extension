@@ -5,7 +5,7 @@
 - **Name:** `Change My Host — Site & Host Inspector`
 - **Short description / Summary:**
   `One-click check for any site's web host, CDN, DNS, email (MX), CMS tech stack, SSL, and live TTFB speed.`
-- **Homepage URL:** `https://changemyhost.com/tools/`
+- **Homepage URL:** `https://changemyhost.com/extension/`
 - **Support URL:** `https://changemyhost.com/contact/`
 - **Privacy Policy URL:** `https://changemyhost.com/privacy/`
 - **Support Email:** `hello@changemyhost.com`
@@ -15,19 +15,24 @@
 Inspect the infrastructure behind any website in one click, with no sign-up required.
 
 Built by Change My Host, Site & Host Inspector checks the active tab or any domain you type and displays:
-- Web hosting provider (from server headers, reverse DNS, and IP ownership, noting when a firewall masks the origin)
-- Website platform, framework, and common add-ons
-- Edge firewall and CDN layer
-- Nameservers, DNS manager, domain registrar, and renewal date
-- Mail exchange (MX) provider so site moves do not disrupt business email
-- Live server response time (TTFB) and HTTPS status
-- One-click plain-text report copy for site audits and migrations
+- Real web hosting provider (from server headers, reverse DNS, and IP ownership, noting when a CDN/WAF masks the origin)
+- Transparent A–F (0–100) infrastructure health grade pinned onto the active tab
+- Live Core Web Vitals (TTFB, LCP, CLS) and DNS/TCP/TLS/TTFB/DOM/Load waterfall
+- Before / After Migration Diff & client-ready Migration Proof Markdown export
+- One-click "Scan open tabs" launcher for the Bulk Agency Site Scanner (up to 25 sites)
+- Chrome/Edge Side Panel & Firefox Sidebar docking while navigating across sites
+- Tech stack, GTM/sGTM/Consent Mode v2 & live `window.dataLayer`, on-page SEO & overlays
+- Live HTTP response headers, CDN cache HIT/MISS status, security headers & 5-network global DNS propagation
 
-Privacy: Only reads the active tab's hostname when you click the toolbar icon, queries our public lookup endpoint, and does not track browsing history or collect personal data.
+Privacy: Zero background tracking, zero analytics inside the extension. Runs strictly on click.
 
-### Permission Justifications
-- **`activeTab`:** Reads only the current tab's URL hostname when the user clicks the extension icon to inspect that site. No background tab reading or `<all_urls>` access.
-- **`https://changemyhost.com/*` (host permission):** Calls Change My Host's public lookup API (`https://changemyhost.com/api/lookup`) to retrieve public DNS, RDAP, header, and TTFB results.
+### Permission Justifications (v1.5.0 Reviewers)
+- **`activeTab` & `scripting`:** Reads only the active tab's URL, DOM signals, and Navigation Timing vitals when the user clicks the toolbar icon (or **Active tab ↻**). No `<all_urls>` host access.
+- **`optional_permissions: ["tabs"]`:** Requested **only** when the user explicitly clicks **Scan open tabs** to collect open public URLs in the current window and pass their domains to `https://changemyhost.com/tools/bulk-audit/?sites=...`.
+- **`sidePanel` (Chrome/Edge):** Allows the user to dock the inspector into the native browser Side Panel via the topbar button.
+- **`storage`:** Stores local inspection history (max 20), pinned Before/After migration snapshots, and dismissible UI preferences locally.
+- **`browsingData` & `cookies`:** Used strictly on user click of **Clear site data** to clear cache/storage/cookies for the active tab's origin only.
+- **`https://changemyhost.com/*` (host permission):** Queries public lookup APIs (`/api/lookup` and `/api/dns-propagation`) on user click.
 
 ---
 

@@ -16,7 +16,15 @@
       >
         change<span class="brand-accent">my</span>host
       </a>
-      <span class="pill">Site Inspector v1.4</span>
+      <div class="topbar-actions">
+        <button id="dock-sidepanel-btn" type="button" class="topbar-btn hidden" title="Dock Site Inspector into your browser Side Panel">
+          Side Panel
+        </button>
+        <button id="refresh-active-tab-btn" type="button" class="topbar-btn hidden" title="Inspect the currently active browser tab">
+          Active tab ↻
+        </button>
+        <span class="pill">Site Inspector v1.5</span>
+      </div>
     </header>
 
     <main class="container">
@@ -66,9 +74,11 @@
         </div>
 
         <div class="dev-bar" role="toolbar" aria-label="Quick developer tools">
-          <button id="clear-site-btn" type="button" class="dev-btn" title="Clear cookies, storage & cache for this site and reload">Clear site data</button>
-          <button id="hover-inspect-btn" type="button" class="dev-btn" title="Hover any element on the page to inspect font & hex color">Inspect font/color</button>
+          <button id="clear-site-btn" type="button" class="dev-btn" title="Clear cookies, storage &amp; cache for this site and reload">Clear site data</button>
+          <button id="hover-inspect-btn" type="button" class="dev-btn" title="Hover any element on the page to inspect font &amp; hex color">Font / color</button>
           <button id="copy-curl-btn" type="button" class="dev-btn" title="Copy curl -ILs command for this URL">Copy curl</button>
+          <button id="bulk-tabs-btn" type="button" class="dev-btn" title="Scan all open tabs in this window with Change My Host Bulk Agency Scanner">Scan open tabs</button>
+          <button id="pin-before-btn" type="button" class="dev-btn" title="Pin current site state as Before snapshot for Migration Diff">Pin Before</button>
         </div>
 
         <div class="tab-bar" role="tablist" aria-label="Inspector sections">
@@ -132,11 +142,55 @@
         <div id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
           <ul id="risk-alerts" class="risk-alerts hidden"></ul>
 
+          <div id="migration-diff-card" class="sec-card diff-card hidden">
+            <div class="sec-card-head">
+              <div>
+                <h2 class="sec-title">Migration diff</h2>
+                <p id="diff-subtitle" class="diff-subtitle"></p>
+              </div>
+              <span id="diff-verdict-pill" class="badge"></span>
+            </div>
+            <div id="diff-grid" class="diff-grid"></div>
+            <div class="diff-actions">
+              <button id="copy-proof-btn" type="button" class="mini-btn">Copy Proof (MD)</button>
+              <button id="clear-pin-btn" type="button" class="mini-btn">Clear pin</button>
+            </div>
+          </div>
+
           <p id="unreachable-note" class="note hidden">
             Site did not respond over HTTP; showing public DNS &amp; domain records.
           </p>
 
           <dl id="report-rows" class="rows"></dl>
+
+          <div id="vitals-card" class="sec-card hidden">
+            <div class="sec-card-head">
+              <h2 class="sec-title">Live tab vitals</h2>
+              <span id="vitals-meta-pill" class="badge tone-ok hidden"></span>
+            </div>
+            <div id="vitals-metrics" class="vitals-grid"></div>
+            <div id="vitals-waterfall" class="waterfall-wrap hidden">
+              <div id="waterfall-bar" class="waterfall-bar" aria-hidden="true"></div>
+              <ul id="waterfall-legend" class="waterfall-legend"></ul>
+            </div>
+          </div>
+
+          <div id="renewal-card" class="renewal-card hidden">
+            <div class="renewal-head">
+              <span id="renewal-badge" class="badge tone-ok"></span>
+              <button id="hide-tips-btn" type="button" class="mini-btn">Hide tips</button>
+            </div>
+            <p id="renewal-headline" class="renewal-headline"></p>
+            <p id="renewal-detail" class="renewal-detail"></p>
+            <div class="renewal-links">
+              <a id="renewal-cta-link" href="https://changemyhost.com/contact/?from=extension" target="_blank" rel="noopener noreferrer" class="renewal-cta">
+                Get $0 moving plan →
+              </a>
+              <a id="renewal-guide-link" href="https://changemyhost.com/migration/" target="_blank" rel="noopener noreferrer" class="renewal-guide hidden">
+                Migration guide ↗
+              </a>
+            </div>
+          </div>
 
           <div class="quick-links">
             <a id="compare-link" href="https://changemyhost.com/tools/compare-sites/" target="_blank" rel="noopener noreferrer">
@@ -310,21 +364,22 @@
     </main>
 
     <footer class="footer">
-      <a href="https://changemyhost.com/tools/" target="_blank" rel="noopener noreferrer">
-        All 10 tools
+      <a href="https://changemyhost.com/tools/bulk-audit/" target="_blank" rel="noopener noreferrer">
+        Bulk scanner
       </a>
       <span>·</span>
       <a
-        href="https://changemyhost.com/tools/hosting-cost-calculator/"
+        href="https://changemyhost.com/tools/"
         target="_blank"
         rel="noopener noreferrer"
       >
-        Cost calculator
+        All tools
       </a>
       <span>·</span>
       <a href="https://changemyhost.com/" target="_blank" rel="noopener noreferrer">
         changemyhost.com
       </a>
+      <button id="show-tips-btn" type="button" class="mini-btn hidden">Show tips</button>
     </footer>
 
     <script type="module" src="popup.js"></script>

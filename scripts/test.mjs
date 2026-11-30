@@ -5,11 +5,16 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   analyzePageSeo,
+  analyzePerformanceVitals,
   analyzeSiteAudit,
   analyzeTracking,
   analyzeTypographyAndColors,
+  buildBulkAuditUrl,
+  buildMigrationSnapshot,
   buildRows,
   buildSecurityChecks,
+  computeMigrationDiff,
+  computeRenewalOpportunity,
   computeRiskAlerts,
   computeSiteGrade,
   detectTechAndPixels,
@@ -18,6 +23,7 @@ import {
   formatCurlCommand,
   formatHistoryCsv,
   formatMarkdownReport,
+  formatMigrationProofMarkdown,
   formatPlainTextReport,
   gradeCtaCopy,
   hostMigrationFor,
@@ -468,21 +474,152 @@ test("analyzeTypographyAndColors converts rgb to hex, drops transparent, and ded
   assert.equal(formatCurlCommand('https://example.com/?a=1\n"bad'), 'curl -ILs "https://example.com/?a=1bad"');
 });
 
+test("buildBulkAuditUrl dedupes, filters private URLs, and caps at 25 domains", () => {
+  const empty = buildBulkAuditUrl(["chrome://extensions", "http://localhost:3000", "http://192.168.1.1"]);
+  assert.equal(empty.url, null);
+  assert.deepEqual(empty.domains, []);
+  assert.equal(empty.truncated, false);
+
+  const urls = ["https://www.Example.com/a", "https://example.com/b", "https://stripe.com/docs"];
+  for (let i = 1; i <= 26; i += 1) {
+    urls.push(`https://client${i}.com/`);
+  }
+  const bulk = buildBulkAuditUrl(urls, 25);
+  assert.equal(bulk.domains.length, 25);
+  assert.equal(bulk.domains[0], "www.example.com");
+  assert.equal(bulk.domains[1], "stripe.com");
+  assert.equal(bulk.truncated, true);
+  assert.match(bulk.url ?? "", /^https:\/\/changemyhost\.com\/tools\/bulk-audit\/\?sites=/);
+});
+
+test("analyzePerformanceVitals computes Core Web Vitals ratings and timing waterfall", () => {
+  assert.equal(analyzePerformanceVitals({}), null);
+
+  const v = analyzePerformanceVitals({
+    dnsMs: 18,
+    tcpMs: 24,
+    tlsMs: 36,
+    ttfbMs: 145,
+    domInteractiveMs: 620,
+    loadMs: 1180,
+    lcpMs: 1920,
+    cls: 0.04,
+    requestCount: 38,
+    totalTransferBytes: 1_572_864,
+    protocol: "h3",
+  });
+  assert.equal(v.ratings.ttfb, "good");
+  assert.equal(v.ratings.lcp, "good");
+  assert.equal(v.ratings.cls, "good");
+  assert.equal(v.transferLabel, "1.5 MB");
+  assert.equal(v.waterfall.length, 6);
+  assert.equal(v.waterfall.find((w) => w.id === "load")?.pct, 100);
+
+  const poor = analyzePerformanceVitals({ ttfbMs: 740, lcpMs: 4300, cls: 0.31 });
+  assert.equal(poor.ratings.ttfb, "poor");
+  assert.equal(poor.ratings.lcp, "poor");
+  assert.equal(poor.ratings.cls, "poor");
+});
+
+test("buildMigrationSnapshot, computeMigrationDiff, and formatMigrationProofMarkdown track before/after wins", () => {
+  const before = buildMigrationSnapshot(
+    {
+      domain: "acme-dental.com",
+      host: { name: "GoDaddy Shared" },
+      server: { ip: "198.51.100.10" },
+      speed: { ms: 860, https: true, redirectsToHttps: true },
+      emailAuth: { spf: true, dmarc: false },
+      security: { redirects: [], headers: { hsts: false, csp: false, xFrameOptions: true, xContentTypeOptions: false, referrerPolicy: false, permissionsPolicy: false } },
+    },
+    null,
+    new Date("2026-11-01T00:00:00Z"),
+  );
+  const after = buildMigrationSnapshot(
+    {
+      domain: "acme-dental.com",
+      host: { name: "Change My Host Cloud" },
+      server: { ip: "104.21.48.12" },
+      speed: { ms: 92, https: true, redirectsToHttps: true },
+      emailAuth: { spf: true, dmarc: true },
+      security: { redirects: [], headers: { hsts: true, csp: true, xFrameOptions: true, xContentTypeOptions: true, referrerPolicy: true, permissionsPolicy: true } },
+    },
+    null,
+    new Date("2026-11-30T00:00:00Z"),
+  );
+  const diff = computeMigrationDiff(before, after);
+  assert.equal(diff.verdict, "improved");
+  assert.equal(diff.hostChanged, true);
+  assert.equal(diff.ipChanged, true);
+  assert.equal(diff.dmarcStatus, "fixed");
+  assert.ok(diff.ttfbDeltaMs < -700);
+  assert.ok(diff.scoreDelta > 0);
+
+  const md = formatMigrationProofMarkdown(before, after, diff);
+  assert.match(md, /^## Migration Proof — acme-dental\.com/);
+  assert.match(md, /Cutover ✓/);
+  assert.match(md, /Verdict: \*\*IMPROVED\*\*/);
+});
+
+test("computeRenewalOpportunity flags shock hosts and slow sites while staying silent on fast non-trap hosts", () => {
+  const fastSite = computeRenewalOpportunity(
+    { domain: "stripe.com", host: { name: "Fastly / Cloud" }, speed: { ms: 85 } },
+    { grade: "A", score: 100 },
+  );
+  assert.equal(fastSite, null);
+
+  const cmh = computeRenewalOpportunity(
+    { domain: "changemyhost.com", host: { name: "GoDaddy" }, speed: { ms: 60 } },
+    { grade: "A", score: 100 },
+  );
+  assert.equal(cmh, null);
+
+  const godaddy = computeRenewalOpportunity(
+    { domain: "acme-dental.com", host: { name: "GoDaddy Shared" }, speed: { ms: 640 } },
+    { grade: "C", score: 74 },
+  );
+  assert.match(godaddy?.badge ?? "", /GoDaddy/);
+  assert.match(godaddy?.ctaUrl ?? "", /from=extension/);
+  assert.equal(godaddy?.migrationUrl, "https://changemyhost.com/migration/godaddy/");
+
+  const slowCustom = computeRenewalOpportunity(
+    { domain: "slowbox.org", host: { name: "Legacy VPS" }, speed: { ms: 920 } },
+    { grade: "B", score: 85 },
+  );
+  assert.match(slowCustom?.badge ?? "", /920 ms TTFB/);
+});
+
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {
   const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
-  assert.equal(chromeManifest.version, "1.4.0");
+  assert.equal(chromeManifest.version, "1.5.0");
   assert.ok(chromeManifest.description.length <= 112);
-  assert.deepEqual(chromeManifest.permissions, ["activeTab", "scripting", "storage", "browsingData", "cookies"]);
+  assert.deepEqual(chromeManifest.permissions, [
+    "activeTab",
+    "scripting",
+    "storage",
+    "browsingData",
+    "cookies",
+    "sidePanel",
+  ]);
+  assert.deepEqual(chromeManifest.optional_permissions, ["tabs"]);
+  assert.equal(chromeManifest.side_panel?.default_path, "popup.html?mode=sidepanel");
+  assert.equal(chromeManifest.background?.service_worker, "background.js");
 
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
-  assert.equal(ffManifest.version, "1.4.0");
+  assert.equal(ffManifest.version, "1.5.0");
+  assert.deepEqual(ffManifest.optional_permissions, ["tabs"]);
+  assert.equal(ffManifest.permissions.includes("sidePanel"), false);
+  assert.equal(ffManifest.side_panel, undefined);
+  assert.equal(ffManifest.sidebar_action?.default_panel, "popup.html?mode=sidepanel");
+  assert.deepEqual(ffManifest.background?.scripts, ["background.js"]);
   assert.equal(ffManifest.browser_specific_settings.gecko.id, "site-inspector@changemyhost.com");
   assert.equal(ffManifest.browser_specific_settings.gecko.strict_min_version, "140.0");
   assert.equal(ffManifest.browser_specific_settings.gecko_android.strict_min_version, "142.0");
 
   assert.equal(existsSync(join(ROOT, "dist/changemyhost-chrome-edge.zip")), true);
   assert.equal(existsSync(join(ROOT, "dist/changemyhost-firefox.zip")), true);
+  assert.equal(existsSync(join(ROOT, "dist/chrome/background.js")), true);
+  assert.equal(existsSync(join(ROOT, "dist/firefox/background.js")), true);
   assert.equal(
     existsSync(join(ROOT, "safari/Change My Host Inspector/Change My Host Inspector.xcodeproj")),
     true,

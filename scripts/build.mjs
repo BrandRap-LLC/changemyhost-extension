@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +17,7 @@ const sharedFiles = [
   "popup.css",
   "popup.js",
   "lib.js",
+  "background.js",
   "icons",
 ];
 
@@ -35,26 +36,50 @@ function zipDir(dir, zipPath) {
 for (const target of [
   join(DIST, "chrome"),
   join(DIST, "firefox"),
+  join(DIST, "safari-src"),
   join(DIST, "changemyhost-chrome-edge.zip"),
   join(DIST, "changemyhost-firefox.zip"),
 ]) {
   rmSync(target, { recursive: true, force: true });
 }
 
-// 1. Chrome / Edge MV3 build
+// 1. Chrome / Edge MV3 build (adds Side Panel support + MV3 service_worker)
 const chromeDir = join(DIST, "chrome");
 copyShared(chromeDir);
+const chromeManifest = {
+  ...baseManifest,
+  permissions: [...new Set([...(baseManifest.permissions ?? []), "sidePanel"])],
+  side_panel: {
+    default_path: "popup.html?mode=sidepanel",
+  },
+  background: {
+    service_worker: "background.js",
+    type: "module",
+  },
+};
 writeFileSync(
   join(chromeDir, "manifest.json"),
-  `${JSON.stringify(baseManifest, null, 2)}\n`,
+  `${JSON.stringify(chromeManifest, null, 2)}\n`,
 );
 zipDir(chromeDir, join(DIST, "changemyhost-chrome-edge.zip"));
 
-// 2. Firefox MV3 build (gecko settings + zero-data-collection declaration)
+// 2. Firefox MV3 build (gecko settings + sidebar_action + background scripts + zero data collection)
 const firefoxDir = join(DIST, "firefox");
 copyShared(firefoxDir);
 const firefoxManifest = {
   ...baseManifest,
+  background: {
+    scripts: ["background.js"],
+    type: "module",
+  },
+  sidebar_action: {
+    default_title: "Change My Host Inspector",
+    default_panel: "popup.html?mode=sidepanel",
+    default_icon: {
+      16: "icons/icon-16.png",
+      32: "icons/icon-32.png",
+    },
+  },
   browser_specific_settings: {
     gecko: {
       id: "site-inspector@changemyhost.com",
@@ -74,72 +99,100 @@ writeFileSync(
 );
 zipDir(firefoxDir, join(DIST, "changemyhost-firefox.zip"));
 
-// 3. Safari Web Extension Xcode project
-rmSync(SAFARI, { recursive: true, force: true });
-mkdirSync(SAFARI, { recursive: true });
-execFileSync(
-  "xcrun",
-  [
-    "safari-web-extension-converter",
-    chromeDir,
-    "--project-location",
-    SAFARI,
-    "--app-name",
-    "Change My Host Inspector",
-    "--bundle-identifier",
-    "com.changemyhost.inspector",
-    "--swift",
-    "--macos-only",
-    "--no-open",
-    "--no-prompt",
-    "--force",
-  ],
-  { stdio: "inherit" },
-);
+function hasSafariConverter() {
+  try {
+    execFileSync("xcrun", ["--find", "safari-web-extension-converter"], {
+      stdio: "pipe",
+      timeout: 4000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-// Xcode 27's converter uses the app name for the parent bundle ID while prefixing the extension with --bundle-identifier.
+// 3. Safari Web Extension Xcode project (stage without Chrome-only sidePanel)
 const xcprojPath = join(
   SAFARI,
   "Change My Host Inspector",
   "Change My Host Inspector.xcodeproj",
   "project.xcproj",
 );
-const xcproj = readFileSync(xcprojPath, "utf8")
-  .replaceAll(
-    '"com.changemyhost.Change-My-Host-Inspector"',
-    '"com.changemyhost.inspector"',
-  )
-  .replaceAll(
-    '"MARKETING_VERSION": "1.0"',
-    `"MARKETING_VERSION": "${baseManifest.version}"`,
-  )
-  .replaceAll(
-    '"CODE_SIGN_STYLE": "Automatic",',
-    '"CODE_SIGN_STYLE": "Automatic",\n        "DEVELOPMENT_TEAM": "3YL64932WU",',
+const safariSrcDir = join(DIST, "safari-src");
+
+if (hasSafariConverter()) {
+  copyShared(safariSrcDir);
+  const safariManifest = {
+    ...baseManifest,
+    background: {
+      service_worker: "background.js",
+      type: "module",
+    },
+  };
+  writeFileSync(
+    join(safariSrcDir, "manifest.json"),
+    `${JSON.stringify(safariManifest, null, 2)}\n`,
   );
-writeFileSync(xcprojPath, xcproj);
+  rmSync(SAFARI, { recursive: true, force: true });
+  mkdirSync(SAFARI, { recursive: true });
+  execFileSync(
+    "xcrun",
+    [
+      "safari-web-extension-converter",
+      safariSrcDir,
+      "--project-location",
+      SAFARI,
+      "--app-name",
+      "Change My Host Inspector",
+      "--bundle-identifier",
+      "com.changemyhost.inspector",
+      "--swift",
+      "--macos-only",
+      "--no-open",
+      "--no-prompt",
+      "--force",
+    ],
+    { stdio: "inherit" },
+  );
+  rmSync(safariSrcDir, { recursive: true, force: true });
 
-const appInfoPlistPath = join(
-  SAFARI,
-  "Change My Host Inspector",
-  "Change My Host Inspector",
-  "Info.plist",
-);
-const appInfoPlist = readFileSync(appInfoPlistPath, "utf8").replace(
-  "</dict>",
-  `\t<key>LSApplicationCategoryType</key>\n\t<string>public.app-category.developer-tools</string>\n\t<key>ITSAppUsesNonExemptEncryption</key>\n\t<false/>\n</dict>`,
-);
-writeFileSync(appInfoPlistPath, appInfoPlist);
+  // Xcode 27's converter uses the app name for the parent bundle ID while prefixing the extension with --bundle-identifier.
+  const xcproj = readFileSync(xcprojPath, "utf8")
+    .replaceAll(
+      '"com.changemyhost.Change-My-Host-Inspector"',
+      '"com.changemyhost.inspector"',
+    )
+    .replaceAll(
+      '"MARKETING_VERSION": "1.0"',
+      `"MARKETING_VERSION": "${baseManifest.version}"`,
+    )
+    .replaceAll(
+      '"CODE_SIGN_STYLE": "Automatic",',
+      '"CODE_SIGN_STYLE": "Automatic",\n        "DEVELOPMENT_TEAM": "3YL64932WU",',
+    );
+  writeFileSync(xcprojPath, xcproj);
 
-const safariResDir = join(
-  SAFARI,
-  "Change My Host Inspector",
-  "Change My Host Inspector",
-  "Resources",
-);
-writeFileSync(
-  join(safariResDir, "Base.lproj", "Main.html"),
-  `<!DOCTYPE html>
+  const appInfoPlistPath = join(
+    SAFARI,
+    "Change My Host Inspector",
+    "Change My Host Inspector",
+    "Info.plist",
+  );
+  const appInfoPlist = readFileSync(appInfoPlistPath, "utf8").replace(
+    "</dict>",
+    `\t<key>LSApplicationCategoryType</key>\n\t<string>public.app-category.developer-tools</string>\n\t<key>ITSAppUsesNonExemptEncryption</key>\n\t<false/>\n</dict>`,
+  );
+  writeFileSync(appInfoPlistPath, appInfoPlist);
+
+  const safariResDir = join(
+    SAFARI,
+    "Change My Host Inspector",
+    "Change My Host Inspector",
+    "Resources",
+  );
+  writeFileSync(
+    join(safariResDir, "Base.lproj", "Main.html"),
+    `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -159,10 +212,10 @@ writeFileSync(
 </body>
 </html>
 `,
-);
-writeFileSync(
-  join(safariResDir, "Style.css"),
-  `* { -webkit-user-select: none; -webkit-user-drag: none; cursor: default; box-sizing: border-box; }
+  );
+  writeFileSync(
+    join(safariResDir, "Style.css"),
+    `* { -webkit-user-select: none; -webkit-user-drag: none; cursor: default; box-sizing: border-box; }
 :root { color-scheme: light dark; --violet: #5b21b6; --sun: #fde047; --ink: #111827; --bg: #fafafa; --muted: #4b5563; }
 @media (prefers-color-scheme: dark) { :root { --ink: #f9fafb; --bg: #111827; --muted: #9ca3af; } }
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
@@ -176,6 +229,19 @@ body.state-on :is(.state-off, .state-unknown) { display: none; }
 body.state-off :is(.state-on, .state-unknown) { display: none; }
 button.open-preferences { padding: 10px 18px; border: 2px solid #111827; border-radius: 999px; background: var(--sun); color: #111827; font-size: 13px; font-weight: 700; cursor: pointer; }
 `,
-);
+  );
 
-console.log("Built Chrome/Edge zip, Firefox zip, and Safari Xcode project.");
+  console.log("Built Chrome/Edge zip, Firefox zip, and Safari Xcode project.");
+} else {
+  rmSync(safariSrcDir, { recursive: true, force: true });
+  if (existsSync(xcprojPath)) {
+    const xcproj = readFileSync(xcprojPath, "utf8").replace(
+      /"MARKETING_VERSION":\s*"[^"]+"/g,
+      `"MARKETING_VERSION": "${baseManifest.version}"`,
+    );
+    writeFileSync(xcprojPath, xcproj);
+  }
+  console.log(
+    "Built Chrome/Edge zip and Firefox zip (skipped Safari regeneration: xcrun safari-web-extension-converter unavailable on this host).",
+  );
+}

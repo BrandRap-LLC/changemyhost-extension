@@ -1,10 +1,15 @@
 import {
   analyzePageSeo,
+  analyzePerformanceVitals,
   analyzeSiteAudit,
   analyzeTracking,
   analyzeTypographyAndColors,
+  buildBulkAuditUrl,
+  buildMigrationSnapshot,
   buildRows,
   buildSecurityChecks,
+  computeMigrationDiff,
+  computeRenewalOpportunity,
   computeRiskAlerts,
   computeSiteGrade,
   detectTechAndPixels,
@@ -13,6 +18,7 @@ import {
   formatCurlCommand,
   formatHistoryCsv,
   formatMarkdownReport,
+  formatMigrationProofMarkdown,
   formatPlainTextReport,
   gradeCtaCopy,
   hostMigrationFor,
@@ -26,6 +32,12 @@ const extApi = globalThis.browser ?? globalThis.chrome;
 const API_BASE = "https://changemyhost.com/api/lookup";
 const DNS_PROP_API = "https://changemyhost.com/api/dns-propagation";
 const HISTORY_KEY = "cmh_recent_reports";
+const SNAPSHOTS_KEY = "cmh_migration_snapshots";
+const HIDE_TIPS_KEY = "cmh_hide_migration_tips";
+const isSidePanelMode = new URLSearchParams(window.location.search).get("mode") === "sidepanel";
+
+const dockSidepanelBtn = document.getElementById("dock-sidepanel-btn");
+const refreshActiveTabBtn = document.getElementById("refresh-active-tab-btn");
 
 const form = document.getElementById("lookup-form");
 const domainInput = document.getElementById("domain-input");
@@ -41,6 +53,28 @@ const gradePill = document.getElementById("grade-pill");
 const clearSiteBtn = document.getElementById("clear-site-btn");
 const hoverInspectBtn = document.getElementById("hover-inspect-btn");
 const copyCurlBtn = document.getElementById("copy-curl-btn");
+const bulkTabsBtn = document.getElementById("bulk-tabs-btn");
+const pinBeforeBtn = document.getElementById("pin-before-btn");
+const migrationDiffCard = document.getElementById("migration-diff-card");
+const diffSubtitle = document.getElementById("diff-subtitle");
+const diffVerdictPill = document.getElementById("diff-verdict-pill");
+const diffGrid = document.getElementById("diff-grid");
+const copyProofBtn = document.getElementById("copy-proof-btn");
+const clearPinBtn = document.getElementById("clear-pin-btn");
+const vitalsCard = document.getElementById("vitals-card");
+const vitalsMetaPill = document.getElementById("vitals-meta-pill");
+const vitalsMetrics = document.getElementById("vitals-metrics");
+const vitalsWaterfall = document.getElementById("vitals-waterfall");
+const waterfallBar = document.getElementById("waterfall-bar");
+const waterfallLegend = document.getElementById("waterfall-legend");
+const renewalCard = document.getElementById("renewal-card");
+const renewalBadge = document.getElementById("renewal-badge");
+const hideTipsBtn = document.getElementById("hide-tips-btn");
+const renewalHeadline = document.getElementById("renewal-headline");
+const renewalDetail = document.getElementById("renewal-detail");
+const renewalCtaLink = document.getElementById("renewal-cta-link");
+const renewalGuideLink = document.getElementById("renewal-guide-link");
+const showTipsBtn = document.getElementById("show-tips-btn");
 const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
 const panels = {
   overview: document.getElementById("panel-overview"),
@@ -109,6 +143,9 @@ let requestSeq = 0;
 let dnsSeq = 0;
 let lastQuery = "";
 let historyCache = [];
+let snapshotsCache = {};
+let hideMigrationTips = false;
+let currentDiffState = null;
 let activeTabHost = "";
 let activeTabId = null;
 let activeTabName = "overview";
@@ -182,16 +219,47 @@ function setActiveTab(name) {
   }
 }
 
-async function loadHistory() {
+async function loadPrefsAndHistory() {
   if (extApi?.storage?.local?.get) {
     try {
-      const data = await extApi.storage.local.get(HISTORY_KEY);
+      const data = await extApi.storage.local.get([HISTORY_KEY, SNAPSHOTS_KEY, HIDE_TIPS_KEY]);
       if (Array.isArray(data?.[HISTORY_KEY])) historyCache = data[HISTORY_KEY];
+      if (data?.[SNAPSHOTS_KEY] && typeof data[SNAPSHOTS_KEY] === "object") {
+        snapshotsCache = data[SNAPSHOTS_KEY];
+      }
+      hideMigrationTips = Boolean(data?.[HIDE_TIPS_KEY]);
     } catch {
       // Ignore storage access failures outside extension contexts.
     }
   }
+  showTipsBtn.classList.toggle("hidden", !hideMigrationTips);
   renderHistory();
+}
+
+async function saveSnapshots(next) {
+  snapshotsCache = next;
+  if (extApi?.storage?.local?.set) {
+    try {
+      await extApi.storage.local.set({ [SNAPSHOTS_KEY]: next });
+    } catch {
+      // Ignore storage errors outside extension contexts.
+    }
+  }
+}
+
+async function setHideTips(hidden) {
+  hideMigrationTips = Boolean(hidden);
+  showTipsBtn.classList.toggle("hidden", !hideMigrationTips);
+  if (extApi?.storage?.local?.set) {
+    try {
+      await extApi.storage.local.set({ [HIDE_TIPS_KEY]: hideMigrationTips });
+    } catch {
+      // Ignore storage errors outside extension contexts.
+    }
+  }
+  if (currentReport) {
+    renderRenewalCard(currentReport, computeSiteGrade(currentReport, currentLiveTabInfo));
+  }
 }
 
 async function saveHistory(next) {
@@ -440,6 +508,43 @@ async function scanActiveTabLiveInfo(targetDomain) {
         grabHeaders(),
       ]);
 
+      const perfSnapshot = safe(() => {
+        const nav = performance.getEntriesByType("navigation")[0];
+        const resources = performance.getEntriesByType("resource") || [];
+        const lcpEntries = performance.getEntriesByType("largest-contentful-paint") || [];
+        const clsEntries = performance.getEntriesByType("layout-shift") || [];
+        const lcp = lcpEntries.length ? lcpEntries[lcpEntries.length - 1] : null;
+        let cls = 0;
+        for (const entry of clsEntries) {
+          if (!entry.hadRecentInput) cls += entry.value || 0;
+        }
+        let totalTransferBytes = 0;
+        for (const r of resources) {
+          totalTransferBytes += Number(r.transferSize || 0);
+        }
+        if (!nav && !lcp && !clsEntries.length) return null;
+        const dnsMs = nav ? Math.max(0, nav.domainLookupEnd - nav.domainLookupStart) : null;
+        const tcpEnd = nav && nav.secureConnectionStart > 0 ? nav.secureConnectionStart : nav?.connectEnd ?? 0;
+        const tcpMs = nav ? Math.max(0, tcpEnd - nav.connectStart) : null;
+        const tlsMs = nav && nav.secureConnectionStart > 0 ? Math.max(0, nav.connectEnd - nav.secureConnectionStart) : null;
+        const ttfbMs = nav && nav.requestStart > 0 ? Math.max(0, nav.responseStart - nav.requestStart) : null;
+        const domInteractiveMs = nav && nav.domInteractive > 0 ? Math.max(0, nav.domInteractive - nav.fetchStart) : null;
+        const loadMs = nav && nav.loadEventEnd > 0 ? Math.max(0, nav.loadEventEnd - nav.fetchStart) : null;
+        return {
+          dnsMs,
+          tcpMs,
+          tlsMs,
+          ttfbMs,
+          domInteractiveMs,
+          loadMs,
+          lcpMs: lcp ? (lcp.renderTime || lcp.loadTime || lcp.startTime || null) : null,
+          cls: clsEntries.length ? cls : null,
+          requestCount: resources.length,
+          totalTransferBytes: totalTransferBytes + Number(nav?.transferSize || 0),
+          protocol: nav?.nextHopProtocol || "",
+        };
+      }, null);
+
       return {
         snapshot: {
           url: window.location.href,
@@ -464,6 +569,7 @@ async function scanActiveTabLiveInfo(targetDomain) {
         siteFiles: { robotsTxt, sitemapXml, llmsTxt },
         rawHeaders,
         designSnapshot: { fonts, colors },
+        perfSnapshot,
         trackingSnapshot: {
           pageHost: window.location.hostname,
           urls,
@@ -492,6 +598,7 @@ async function scanActiveTabLiveInfo(targetDomain) {
       seo: analyzePageSeo(payload.snapshot),
       design: analyzeTypographyAndColors(payload.designSnapshot),
       liveHeaders: parseResponseHeaders(payload.rawHeaders),
+      vitals: analyzePerformanceVitals(payload.perfSnapshot),
       tracking: analyzeTracking(payload.trackingSnapshot),
     };
   } catch {
@@ -1005,6 +1112,159 @@ async function loadDnsPropagation(domain, type) {
   }
 }
 
+function renderVitalsCard(liveTabInfo) {
+  const v = liveTabInfo?.vitals;
+  clearNode(vitalsMetrics);
+  clearNode(waterfallBar);
+  clearNode(waterfallLegend);
+
+  if (!v) {
+    vitalsCard.classList.add("hidden");
+    return;
+  }
+
+  const metaParts = [];
+  if (v.protocol) metaParts.push(v.protocol);
+  if (v.transferLabel) metaParts.push(v.transferLabel);
+  if (v.requestCount > 0) metaParts.push(`${v.requestCount} reqs`);
+  if (metaParts.length) {
+    vitalsMetaPill.textContent = metaParts.join(" · ");
+    vitalsMetaPill.classList.remove("hidden");
+  } else {
+    vitalsMetaPill.classList.add("hidden");
+  }
+
+  const tiles = [
+    ["TTFB", v.ttfbMs !== null ? `${v.ttfbMs} ms` : "—", v.ratings.ttfb],
+    ["LCP", v.lcpMs !== null ? `${v.lcpMs} ms` : "—", v.ratings.lcp],
+    ["CLS", v.cls !== null ? String(v.cls) : "—", v.ratings.cls],
+  ];
+  for (const [label, value, status] of tiles) {
+    const tile = document.createElement("div");
+    tile.className = `vital-tile${status !== "none" ? ` is-${status}` : ""}`;
+    const lbl = document.createElement("span");
+    lbl.className = "vital-label";
+    lbl.textContent = label;
+    const val = document.createElement("span");
+    val.className = "vital-value";
+    val.textContent = value;
+    tile.appendChild(lbl);
+    tile.appendChild(val);
+    vitalsMetrics.appendChild(tile);
+  }
+
+  if (v.waterfall.length) {
+    for (const seg of v.waterfall) {
+      const barSeg = document.createElement("span");
+      barSeg.className = `waterfall-seg-${seg.id}`;
+      barSeg.style.width = `${seg.pct}%`;
+      barSeg.title = `${seg.label}: ${seg.ms} ms`;
+      waterfallBar.appendChild(barSeg);
+
+      const li = document.createElement("li");
+      const dot = document.createElement("span");
+      dot.className = `waterfall-dot waterfall-seg-${seg.id}`;
+      const txt = document.createElement("span");
+      txt.textContent = `${seg.label} ${seg.ms}ms`;
+      li.appendChild(dot);
+      li.appendChild(txt);
+      waterfallLegend.appendChild(li);
+    }
+    vitalsWaterfall.classList.remove("hidden");
+  } else {
+    vitalsWaterfall.classList.add("hidden");
+  }
+
+  vitalsCard.classList.remove("hidden");
+}
+
+function renderMigrationDiffCard(report, liveTabInfo) {
+  const before = report?.domain ? snapshotsCache?.[report.domain] : null;
+  clearNode(diffGrid);
+
+  if (!before || !report?.domain) {
+    currentDiffState = null;
+    pinBeforeBtn.textContent = "Pin Before";
+    pinBeforeBtn.classList.remove("is-active");
+    migrationDiffCard.classList.add("hidden");
+    return;
+  }
+
+  pinBeforeBtn.textContent = "Update Before";
+  pinBeforeBtn.classList.add("is-active");
+
+  const after = buildMigrationSnapshot(report, liveTabInfo);
+  const diff = computeMigrationDiff(before, after);
+  currentDiffState = { before, after, diff };
+
+  const savedLabel = new Date(before.savedAt).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+  diffSubtitle.textContent = `Pinned ${savedLabel} → live check`;
+
+  const verdictMap = {
+    improved: ["Improved", "tone-fast"],
+    regressed: ["Regressed", "tone-slow"],
+    mixed: ["Mixed changes", "tone-ok"],
+    unchanged: ["No change yet", "tone-ok"],
+  };
+  const [vText, vCls] = verdictMap[diff.verdict] || verdictMap.unchanged;
+  diffVerdictPill.textContent = vText;
+  diffVerdictPill.className = `badge ${vCls}`;
+
+  const scoreDeltaText = diff.scoreDelta === 0 ? "Same" : `${diff.scoreDelta > 0 ? "+" : ""}${diff.scoreDelta} pts`;
+  const ttfbText =
+    diff.ttfbDeltaMs === null
+      ? "—"
+      : `${before.ttfbMs ?? "—"} → ${after.ttfbMs ?? "—"} ms (${diff.ttfbDeltaMs > 0 ? "+" : ""}${diff.ttfbDeltaMs} ms)`;
+  const cells = [
+    ["Grade / Score", `${diff.gradeFrom} (${before.score}) → ${diff.gradeTo} (${after.score}) · ${scoreDeltaText}`],
+    ["TTFB speed", ttfbText],
+    ["Web host", diff.hostChanged ? `${diff.hostFrom} → ${diff.hostTo}` : `${diff.hostTo} (same)`],
+    ["SPF / DMARC", `SPF ${diff.spfStatus} · DMARC ${diff.dmarcStatus}`],
+  ];
+  for (const [label, value] of cells) {
+    const cell = document.createElement("div");
+    cell.className = "diff-cell";
+    const lbl = document.createElement("span");
+    lbl.className = "diff-cell-lbl";
+    lbl.textContent = label;
+    const val = document.createElement("span");
+    val.className = "diff-cell-val";
+    val.textContent = value;
+    cell.appendChild(lbl);
+    cell.appendChild(val);
+    diffGrid.appendChild(cell);
+  }
+
+  migrationDiffCard.classList.remove("hidden");
+}
+
+function renderRenewalCard(report, gradeInfo) {
+  if (hideMigrationTips) {
+    renewalCard.classList.add("hidden");
+    return;
+  }
+  const opp = computeRenewalOpportunity(report, gradeInfo);
+  if (!opp) {
+    renewalCard.classList.add("hidden");
+    return;
+  }
+  renewalBadge.textContent = opp.badge;
+  renewalHeadline.textContent = opp.headline;
+  renewalDetail.textContent = opp.detail;
+  renewalCtaLink.href = opp.ctaUrl;
+  renewalCtaLink.textContent = opp.ctaLabel;
+  if (opp.migrationUrl) {
+    renewalGuideLink.href = opp.migrationUrl;
+    renewalGuideLink.classList.remove("hidden");
+  } else {
+    renewalGuideLink.classList.add("hidden");
+  }
+  renewalCard.classList.remove("hidden");
+}
+
 function renderReport(report, liveTabInfo = null) {
   currentReport = report;
   currentLiveTabInfo = liveTabInfo;
@@ -1072,6 +1332,9 @@ function renderReport(report, liveTabInfo = null) {
   renderStackTab(report, liveTabInfo);
   renderSeoTab(report, liveTabInfo);
   renderSecurityTab(report, liveTabInfo);
+  renderVitalsCard(liveTabInfo);
+  renderMigrationDiffCard(report, liveTabInfo);
+  renderRenewalCard(report, gradeInfo);
 
   const extLinks = externalToolLinks(report.domain);
   compareLink.href = extLinks.compare;
@@ -1256,6 +1519,116 @@ wireCopyButton(copyDataLayerBtn, "Copy dataLayer", () =>
 wireCopyButton(copyCurlBtn, "Copy curl", () =>
   formatCurlCommand(activeTabUrl || `https://${currentReport?.domain || ""}/`),
 );
+wireCopyButton(copyProofBtn, "Copy Proof (MD)", () =>
+  currentDiffState
+    ? formatMigrationProofMarkdown(currentDiffState.before, currentDiffState.after, currentDiffState.diff)
+    : "",
+);
+
+pinBeforeBtn.addEventListener("click", async () => {
+  if (!currentReport?.domain) return;
+  const snap = buildMigrationSnapshot(currentReport, currentLiveTabInfo);
+  if (!snap) return;
+  const next = { ...snapshotsCache, [currentReport.domain]: snap };
+  await saveSnapshots(next);
+  renderMigrationDiffCard(currentReport, currentLiveTabInfo);
+  pinBeforeBtn.textContent = "Pinned!";
+  setTimeout(() => {
+    pinBeforeBtn.textContent = snapshotsCache[currentReport?.domain] ? "Update Before" : "Pin Before";
+  }, 1400);
+});
+
+clearPinBtn.addEventListener("click", async () => {
+  if (!currentReport?.domain || !snapshotsCache[currentReport.domain]) return;
+  const next = { ...snapshotsCache };
+  delete next[currentReport.domain];
+  await saveSnapshots(next);
+  renderMigrationDiffCard(currentReport, currentLiveTabInfo);
+});
+
+hideTipsBtn.addEventListener("click", () => setHideTips(true));
+showTipsBtn.addEventListener("click", () => setHideTips(false));
+
+bulkTabsBtn.addEventListener("click", async () => {
+  if (!extApi?.tabs?.query) return;
+  const orig = bulkTabsBtn.textContent;
+  bulkTabsBtn.disabled = true;
+  try {
+    let allowed = true;
+    if (extApi.permissions?.contains && extApi.permissions?.request) {
+      const has = await extApi.permissions.contains({ permissions: ["tabs"] }).catch(() => false);
+      if (!has) {
+        allowed = await extApi.permissions.request({ permissions: ["tabs"] }).catch(() => false);
+      }
+    }
+    if (!allowed) {
+      bulkTabsBtn.textContent = "Permission needed";
+      return;
+    }
+    const tabs = await extApi.tabs.query({ currentWindow: true });
+    const bulk = buildBulkAuditUrl(tabs.map((t) => t.url || ""));
+    if (!bulk.url) {
+      bulkTabsBtn.textContent = "No public tabs";
+      return;
+    }
+    bulkTabsBtn.textContent = `Opening ${bulk.domains.length}…`;
+    if (extApi.tabs?.create) {
+      await extApi.tabs.create({ url: bulk.url });
+    } else {
+      window.open(bulk.url, "_blank", "noopener");
+    }
+  } catch {
+    bulkTabsBtn.textContent = "Scan failed";
+  } finally {
+    setTimeout(() => {
+      bulkTabsBtn.textContent = orig;
+      bulkTabsBtn.disabled = false;
+    }, 1500);
+  }
+});
+
+async function refreshFromActiveTab() {
+  const activeTab = await getActiveTabMeta();
+  activeTabUrl = activeTab.url || "";
+  const host = extractHostname(activeTab.url);
+  activeTabHost = host || "";
+  activeTabId = activeTab.id;
+  if (host) {
+    await runLookup(host);
+  } else {
+    setStatus("Open any website tab or type a domain above to inspect it.");
+  }
+}
+
+if (isSidePanelMode) {
+  document.body.classList.add("is-sidepanel");
+  dockSidepanelBtn.classList.add("hidden");
+  refreshActiveTabBtn.classList.remove("hidden");
+} else if (extApi?.sidePanel?.open || extApi?.sidebarAction?.open) {
+  dockSidepanelBtn.classList.remove("hidden");
+}
+
+dockSidepanelBtn.addEventListener("click", async () => {
+  try {
+    if (extApi?.sidePanel?.open) {
+      const tabs = await extApi.tabs.query({ active: true, currentWindow: true });
+      const winId = tabs?.[0]?.windowId;
+      if (winId !== undefined) {
+        await extApi.sidePanel.open({ windowId: winId });
+        window.close();
+        return;
+      }
+    }
+    if (extApi?.sidebarAction?.open) {
+      await extApi.sidebarAction.open();
+      window.close();
+    }
+  } catch {
+    // Keep popup open if Side Panel API is unavailable in this window.
+  }
+});
+
+refreshActiveTabBtn.addEventListener("click", refreshFromActiveTab);
 
 async function clearActiveSiteData() {
   if (!activeTabId) return;
@@ -1471,15 +1844,20 @@ clearHistoryBtn.addEventListener("click", async (e) => {
 });
 
 (async () => {
-  await loadHistory();
-  const activeTab = await getActiveTabMeta();
-  activeTabUrl = activeTab.url || "";
-  const host = extractHostname(activeTab.url);
-  activeTabHost = host || "";
-  activeTabId = activeTab.id;
-  if (host) {
-    await runLookup(host);
-  } else {
-    setStatus("Open any website tab or type a domain above to inspect it.");
+  await loadPrefsAndHistory();
+  await refreshFromActiveTab();
+
+  if (isSidePanelMode && extApi?.permissions?.contains && extApi?.tabs?.onActivated) {
+    const hasTabs = await extApi.permissions.contains({ permissions: ["tabs"] }).catch(() => false);
+    if (hasTabs) {
+      extApi.tabs.onActivated.addListener(() => {
+        refreshFromActiveTab();
+      });
+      extApi.tabs.onUpdated?.addListener((tabId, changeInfo, tab) => {
+        if (changeInfo.status === "complete" && tab?.active && tab?.url && tab.url !== activeTabUrl) {
+          refreshFromActiveTab();
+        }
+      });
+    }
   }
 })();

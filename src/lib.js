@@ -1401,3 +1401,329 @@ export function formatCurlCommand(url) {
   if (!clean) return "";
   return `curl -ILs "${clean}"`;
 }
+
+const RENEWAL_SHOCK_HOSTS = [
+  { id: "ionos", name: "IONOS", match: ["ionos", "1&1"], intro: 1.0, renewal: 12.0, addons: 8 },
+  { id: "siteground", name: "SiteGround", match: ["siteground"], intro: 2.99, renewal: 17.99, addons: 0 },
+  { id: "bluehost", name: "Bluehost", match: ["bluehost"], intro: 2.95, renewal: 11.99, addons: 12 },
+  { id: "dreamhost", name: "DreamHost", match: ["dreamhost"], intro: 2.95, renewal: 10.99, addons: 6 },
+  { id: "hostinger", name: "Hostinger", match: ["hostinger"], intro: 3.99, renewal: 13.99, addons: 0 },
+  { id: "hostgator", name: "HostGator", match: ["hostgator"], intro: 3.75, renewal: 11.99, addons: 12 },
+  { id: "namecheap", name: "Namecheap", match: ["namecheap"], intro: 2.98, renewal: 6.48, addons: 8 },
+  { id: "godaddy", name: "GoDaddy", match: ["godaddy"], intro: 6.99, renewal: 11.99, addons: 15 },
+  { id: "wp-engine", name: "WP Engine", match: ["wp engine", "wpengine"], intro: 20.0, renewal: 30.0, addons: 15 },
+  { id: "network-solutions", name: "Network Solutions", match: ["network solutions", "networksolutions"], intro: null, renewal: null, addons: 0 },
+];
+
+/**
+ * Extracts unique valid public hostnames from open browser tab URLs and builds a Bulk Agency Scanner link.
+ */
+export function buildBulkAuditUrl(tabUrls, max = 25) {
+  const cap = Math.max(1, Number(max) || 25);
+  const domains = [];
+  const seen = new Set();
+
+  for (const raw of Array.isArray(tabUrls) ? tabUrls : []) {
+    const host = extractHostname(raw);
+    if (!host) continue;
+    const key = host.replace(/^www\./, "");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    domains.push(host);
+    if (domains.length >= cap) break;
+  }
+
+  const totalUnique = new Set(
+    (Array.isArray(tabUrls) ? tabUrls : [])
+      .map((u) => extractHostname(u))
+      .filter(Boolean)
+      .map((h) => h.replace(/^www\./, "")),
+  ).size;
+
+  if (!domains.length) {
+    return { url: null, domains: [], truncated: false };
+  }
+
+  return {
+    url: `https://changemyhost.com/tools/bulk-audit/?sites=${encodeURIComponent(domains.join(","))}`,
+    domains,
+    truncated: totalUnique > cap,
+  };
+}
+
+function cleanMetric(val, round = true) {
+  if (val === null || val === undefined || val === "") return null;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return round ? Math.round(num) : Math.round(num * 1000) / 1000;
+}
+
+export function formatBytes(bytes) {
+  const n = cleanMetric(bytes, true);
+  if (n === null) return "";
+  if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${n} B`;
+}
+
+/**
+ * Normalizes active-tab Core Web Vitals, resource weight, and Navigation Timing waterfall.
+ */
+export function analyzePerformanceVitals(perf = {}) {
+  if (!perf || typeof perf !== "object") return null;
+
+  const dnsMs = cleanMetric(perf.dnsMs);
+  const tcpMs = cleanMetric(perf.tcpMs);
+  const tlsMs = cleanMetric(perf.tlsMs);
+  const ttfbMs = cleanMetric(perf.ttfbMs);
+  const domInteractiveMs = cleanMetric(perf.domInteractiveMs);
+  const loadMs = cleanMetric(perf.loadMs);
+  const lcpMs = cleanMetric(perf.lcpMs);
+  const cls = cleanMetric(perf.cls, false);
+  const requestCount = cleanMetric(perf.requestCount);
+  const totalTransferBytes = cleanMetric(perf.totalTransferBytes);
+  const protocol = typeof perf.protocol === "string" ? perf.protocol.trim() : "";
+
+  if (
+    dnsMs === null &&
+    tcpMs === null &&
+    tlsMs === null &&
+    ttfbMs === null &&
+    domInteractiveMs === null &&
+    loadMs === null &&
+    lcpMs === null &&
+    cls === null
+  ) {
+    return null;
+  }
+
+  const rating = (val, goodMax, warnMax) => {
+    if (val === null) return "none";
+    if (val <= goodMax) return "good";
+    if (val <= warnMax) return "warn";
+    return "poor";
+  };
+
+  const totalBase = Math.max(1, loadMs || domInteractiveMs || ttfbMs || 1);
+  const stageInputs = [
+    ["dns", "DNS", dnsMs],
+    ["tcp", "TCP", tcpMs],
+    ["tls", "TLS", tlsMs],
+    ["ttfb", "TTFB", ttfbMs],
+    ["dom", "DOM", domInteractiveMs],
+    ["load", "Load", loadMs],
+  ];
+
+  const waterfall = stageInputs
+    .filter(([, , ms]) => ms !== null && ms >= 0)
+    .map(([id, label, ms]) => ({
+      id,
+      label,
+      ms,
+      pct: Math.min(100, Math.max(ms > 0 ? 4 : 0, Math.round((ms / totalBase) * 100))),
+    }));
+
+  return {
+    dnsMs,
+    tcpMs,
+    tlsMs,
+    ttfbMs,
+    domInteractiveMs,
+    loadMs,
+    lcpMs,
+    cls,
+    requestCount,
+    totalTransferBytes,
+    transferLabel: formatBytes(totalTransferBytes),
+    protocol,
+    ratings: {
+      ttfb: rating(ttfbMs, 200, 500),
+      lcp: rating(lcpMs, 2500, 4000),
+      cls: rating(cls, 0.1, 0.25),
+    },
+    waterfall,
+  };
+}
+
+/**
+ * Captures a compact local Before/After migration snapshot for a domain.
+ */
+export function buildMigrationSnapshot(report, liveTabInfo = null, now = new Date()) {
+  if (!report?.domain) return null;
+  const gradeInfo = computeSiteGrade(report, liveTabInfo, now);
+  return {
+    domain: report.domain,
+    savedAt: now.toISOString(),
+    host: report.host?.name || (report.hiddenBehind ? `Behind ${report.hiddenBehind}` : "Unknown"),
+    ip: report.server?.ip || "",
+    cdn: report.cdn?.name || "",
+    builtWith: report.build?.name || "",
+    grade: gradeInfo.grade,
+    score: gradeInfo.score,
+    ttfbMs: typeof report.speed?.ms === "number" ? report.speed.ms : null,
+    spf: report.emailAuth?.spf ?? null,
+    dmarc: report.emailAuth?.dmarc ?? null,
+    liveLcpMs: liveTabInfo?.vitals?.lcpMs ?? null,
+  };
+}
+
+function authTransition(prev, curr) {
+  if (prev === false && curr === true) return "fixed";
+  if (prev === true && curr === false) return "regressed";
+  if (curr === true) return "preserved";
+  return "missing";
+}
+
+/**
+ * Compares pinned Before vs live After snapshot for migration verification.
+ */
+export function computeMigrationDiff(before, after) {
+  if (!before || !after) return null;
+
+  const scoreDelta = Number(after.score ?? 0) - Number(before.score ?? 0);
+  const beforeTtfb = typeof before.ttfbMs === "number" ? before.ttfbMs : null;
+  const afterTtfb = typeof after.ttfbMs === "number" ? after.ttfbMs : null;
+  const ttfbDeltaMs = beforeTtfb !== null && afterTtfb !== null ? afterTtfb - beforeTtfb : null;
+  const ttfbPctChange =
+    ttfbDeltaMs !== null && beforeTtfb > 0
+      ? Math.round((ttfbDeltaMs / beforeTtfb) * 100)
+      : null;
+
+  const hostFrom = before.host || "Unknown";
+  const hostTo = after.host || "Unknown";
+  const hostChanged = hostFrom.toLowerCase() !== hostTo.toLowerCase();
+
+  const ipFrom = before.ip || "";
+  const ipTo = after.ip || "";
+  const ipChanged = Boolean(ipFrom && ipTo && ipFrom !== ipTo);
+
+  const spfStatus = authTransition(before.spf, after.spf);
+  const dmarcStatus = authTransition(before.dmarc, after.dmarc);
+
+  const hasImprovement =
+    scoreDelta > 0 ||
+    (ttfbDeltaMs !== null && ttfbDeltaMs < -25) ||
+    spfStatus === "fixed" ||
+    dmarcStatus === "fixed";
+  const hasRegression =
+    scoreDelta < 0 ||
+    (ttfbDeltaMs !== null && ttfbDeltaMs > 100) ||
+    spfStatus === "regressed" ||
+    dmarcStatus === "regressed";
+
+  let verdict = "unchanged";
+  if (hasImprovement && hasRegression) verdict = "mixed";
+  else if (hasImprovement) verdict = "improved";
+  else if (hasRegression) verdict = "regressed";
+
+  return {
+    scoreDelta,
+    gradeFrom: before.grade || "?",
+    gradeTo: after.grade || "?",
+    ttfbDeltaMs,
+    ttfbPctChange,
+    hostChanged,
+    hostFrom,
+    hostTo,
+    ipChanged,
+    ipFrom,
+    ipTo,
+    spfStatus,
+    dmarcStatus,
+    verdict,
+  };
+}
+
+/**
+ * Formats a client-ready Migration Proof Markdown summary comparing Before and After states.
+ */
+export function formatMigrationProofMarkdown(before, after, diff) {
+  if (!before || !after || !diff) return "";
+  const d1 = formatDate(before.savedAt) || before.savedAt?.slice(0, 10) || "Before";
+  const d2 = formatDate(after.savedAt) || after.savedAt?.slice(0, 10) || "After";
+  const scoreSign = diff.scoreDelta > 0 ? `+${diff.scoreDelta}` : `${diff.scoreDelta}`;
+  const ttfbBefore = before.ttfbMs !== null ? `${before.ttfbMs} ms` : "—";
+  const ttfbAfter = after.ttfbMs !== null ? `${after.ttfbMs} ms` : "—";
+  const ttfbDelta =
+    diff.ttfbDeltaMs !== null
+      ? `${diff.ttfbDeltaMs > 0 ? "+" : ""}${diff.ttfbDeltaMs} ms${diff.ttfbPctChange !== null ? ` (${diff.ttfbPctChange > 0 ? "+" : ""}${diff.ttfbPctChange}%)` : ""}`
+      : "—";
+
+  const lines = [
+    `## Migration Proof — ${after.domain || before.domain}`,
+    "",
+    `Before (${d1}) → After (${d2}) · Verdict: **${diff.verdict.toUpperCase()}**`,
+    "",
+    "| Metric | Before | After | Delta |",
+    "| --- | --- | --- | --- |",
+    `| Grade & Score | ${diff.gradeFrom} (${before.score}/100) | ${diff.gradeTo} (${after.score}/100) | ${scoreSign} pts |`,
+    `| Web host | ${diff.hostFrom} | ${diff.hostTo} | ${diff.hostChanged ? "Moved" : "Same"} |`,
+    `| Server IP | ${diff.ipFrom || "—"} | ${diff.ipTo || "—"} | ${diff.ipChanged ? "Cutover ✓" : "Same"} |`,
+    `| TTFB speed | ${ttfbBefore} | ${ttfbAfter} | ${ttfbDelta} |`,
+    `| SPF | ${before.spf ? "✓" : "✗"} | ${after.spf ? "✓" : "✗"} | ${diff.spfStatus} |`,
+    `| DMARC | ${before.dmarc ? "✓" : "✗"} | ${after.dmarc ? "✓" : "✗"} | ${diff.dmarcStatus} |`,
+    "",
+    `Full audit: ${shareReportUrl(after.domain || before.domain)}`,
+  ];
+  return lines.join("\n");
+}
+
+/**
+ * Surfaces a contextual, dismissible migration/renewal-shock opportunity only when triggered by host or slow/C–F signals.
+ */
+export function computeRenewalOpportunity(report, gradeInfo) {
+  if (!report?.domain) return null;
+  const hostName = report.host?.name || "";
+  const lowerHost = hostName.toLowerCase();
+  const domainLower = report.domain.toLowerCase();
+
+  if (domainLower === "changemyhost.com" || lowerHost.includes("changemyhost") || lowerHost.includes("change my host")) {
+    return null;
+  }
+
+  const shock = hostName
+    ? RENEWAL_SHOCK_HOSTS.find((h) => h.match.some((tok) => lowerHost.includes(tok)))
+    : null;
+  const score = typeof gradeInfo?.score === "number" ? gradeInfo.score : 100;
+  const ttfbMs = typeof report.speed?.ms === "number" ? report.speed.ms : 0;
+
+  if (!shock && score >= 80 && ttfbMs <= 500) {
+    return null;
+  }
+
+  const migration = hostMigrationFor(hostName);
+  const ctaUrl = `https://changemyhost.com/contact/?website=${encodeURIComponent(report.domain)}&from=extension`;
+
+  if (shock && shock.intro !== null && shock.renewal !== null) {
+    const hikePct = Math.round(((shock.renewal - shock.intro) / shock.intro) * 100);
+    const addonNote = shock.addons > 0 ? ` + $${shock.addons}/mo backup/security add-ons` : "";
+    return {
+      badge: `${shock.name} · +${hikePct}% renewal hike`,
+      headline: `Watch out for ${shock.name} renewal pricing`,
+      detail: `Intro $${shock.intro.toFixed(2)}/mo jumps to $${shock.renewal.toFixed(2)}/mo${addonNote}.${score < 80 || ttfbMs > 500 ? ` Site also scored ${gradeInfo.grade} (${score}/100, ${ttfbMs} ms TTFB).` : " Flat $49/mo managed cloud moves include $0 zero-downtime migration."}`,
+      ctaLabel: "Get $0 moving plan →",
+      ctaUrl,
+      migrationUrl: migration?.url || null,
+    };
+  }
+
+  if (shock) {
+    return {
+      badge: `${shock.name} · High renewal host`,
+      headline: `Switch off ${shock.name} with $0 migration fee`,
+      detail: `We pre-audit MX/SPF/DMARC, stage and test everything first, and cut over DNS with zero downtime.`,
+      ctaLabel: "Get $0 moving plan →",
+      ctaUrl,
+      migrationUrl: migration?.url || null,
+    };
+  }
+
+  return {
+    badge: `Grade ${gradeInfo?.grade || "C"} · ${ttfbMs > 500 ? `${ttfbMs} ms TTFB` : `${score}/100`}`,
+    headline: "Faster hosting & hardening can raise this score",
+    detail: `Flat $49/mo managed cloud hosting ($35/mo agency wholesale) with edge caching, DMARC setup & $0 zero-downtime migration.`,
+    ctaLabel: "Get $0 moving plan →",
+    ctaUrl,
+    migrationUrl: migration?.url || null,
+  };
+}
