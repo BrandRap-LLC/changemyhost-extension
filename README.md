@@ -2,9 +2,17 @@
 
 [![Change My Host Grade](https://changemyhost.com/api/badge?site=changemyhost.com)](https://changemyhost.com/audit/?site=changemyhost.com)
 
-One-click browser extension (`v1.6.0`) for Chrome, Edge, Firefox, and Safari (macOS) that replaces single-purpose stack, tag, indexability, form-filler, responsive, broken-link, cookie, and DNS add-ons with zero background tracking.
+One-click browser extension (`v1.7.0`) for Chrome, Edge, Firefox, and Safari (macOS) that replaces single-purpose stack, tag, indexability, form-filler, responsive, broken-link, cookie, and DNS add-ons with zero background tracking.
 
-## What's New in v1.6.0
+## What's New in v1.7.0
+
+- **Right-Click "Fill forms" Context Menu + All-Frames & Clear Forms:** Right-click any page or iframe (`HubSpot`/`Calendly`/`Typeform`), press `Alt+Shift+F`, or click **Fill forms** (`contextMenus` permission has zero browser install warnings). Supports randomized personas (`{{domain}}`, `{{ts}}`, `{{rand}}`), opt-in test passwords (`QaTest!2026#9`), React checkbox/radio triggers, search/honeypot skipping, and **Clear forms**.
+- **Top 3-Pill Glance Bar & Dedicated Mobile Tab:** Clickable Grade · Indexability · Responsive summary pills right below the domain, streamlined 4-button action bar (+ **More ▾**), and a dedicated **Mobile** tab for responsive QA, Core Web Vitals, and heavy images.
+- **Zero-False-Positive Full-DOM Overflow QA + Click-to-Locate:** Scans all visible elements cleanly ignoring clipped carousels/scroll containers; click offending selectors to scroll/flash on the page; toggle **Rotate ↻**, **Side-by-side 390 + 1440**, or custom `W×H` previews.
+- **Local / Staging Dev Mode:** Inspect `localhost`, `.local`, `.test`, or private IP tabs directly for Form Filling, Responsive/Overflow, Indexability, Broken Links, Cookies, Vitals, and Screenshot without needing public DNS.
+- **Clipboard Screenshot, Cookie Cache-Bypass Clearer & Indexability Polish:** Copies visible PNG to clipboard (`↓` saves file), filters/exports Cookies JSON or clears WP/Woo cache-bypass cookies in 1 click, scrolls to broken links cleanly, and checks meta refresh + hreflang + `robots.txt` / `sitemap.xml`.
+
+## v1.6.0 Highlights
 
 - **1-Click QA Form Filler (replaces Fake Filler):** Auto-fills visible inputs, textareas, selects, radios, and checkboxes (`Fill forms` or `Alt+Shift+F`) with realistic QA data + saved custom test email pattern (`qa+{{domain}}@yourdomain.com`), safely skipping hidden/honeypot/CAPTCHA/password/card fields.
 - **Full Indexability & Crawlability Inspector (replaces Robots / Index add-ons):** Traffic-light badge evaluating `<meta name="robots">`, `<meta name="googlebot">`, HTTP `X-Robots-Tag`, path-specific `robots.txt` `Allow:`/`Disallow:` rules, and canonical status + 1-click Google `site:` URL/domain shortcuts.

@@ -55,6 +55,32 @@ export function extractHostname(input) {
 }
 
 /**
+ * Extracts a local/staging dev host target (localhost, .local, .test, private IP) for offline local inspection.
+ * Returns null for browser-internal protocols or public hosts.
+ */
+export function extractLocalDevHost(input) {
+  if (!input || typeof input !== "string") return null;
+  let parsed;
+  try {
+    parsed = new URL(input.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  const isLocal =
+    PRIVATE_HOST_RE.test(host) ||
+    /\.(?:local|localhost|internal|lan|test)$/i.test(host) ||
+    !host.includes(".");
+  if (!isLocal) return null;
+  return {
+    host,
+    label: parsed.host,
+    origin: parsed.origin,
+  };
+}
+
+/**
  * Matches a detected host name to a Change My Host migration guide.
  */
 export function hostMigrationFor(hostName) {
@@ -1746,10 +1772,19 @@ export function computeRenewalOpportunity(report, gradeInfo) {
   };
 }
 
+export const QA_PERSONAS = [
+  { firstName: "Alex", lastName: "Morgan", company: "Northstar Digital", phone: "(949) 555-0194", street: "100 Spectrum Center Dr", city: "Irvine", state: "CA", zip: "92618" },
+  { firstName: "Jordan", lastName: "Patel", company: "Pacific Peak Media", phone: "(415) 555-0142", street: "450 Mission St", city: "San Francisco", state: "CA", zip: "94105" },
+  { firstName: "Taylor", lastName: "Brooks", company: "Summit Ridge Studio", phone: "(206) 555-0183", street: "1201 Third Ave", city: "Seattle", state: "WA", zip: "98101" },
+  { firstName: "Casey", lastName: "Rivera", company: "Harborline Labs", phone: "(512) 555-0167", street: "600 Congress Ave", city: "Austin", state: "TX", zip: "78701" },
+  { firstName: "Morgan", lastName: "Chen", company: "Brightleaf Collective", phone: "(303) 555-0129", street: "1600 Broadway", city: "Denver", state: "CO", zip: "80202" },
+  { firstName: "Riley", lastName: "Foster", company: "Redwood Web Co", phone: "(312) 555-0175", street: "233 S Wacker Dr", city: "Chicago", state: "IL", zip: "60606" },
+];
+
 /**
- * Generates a realistic QA form-fill profile using optional {{domain}} and {{ts}} email template tokens.
+ * Generates a realistic QA form-fill profile using optional {{domain}}, {{ts}}, and {{rand}} email template tokens.
  */
-export function generateQaFormProfile(domain = "example.com", emailPattern = "", now = new Date()) {
+export function generateQaFormProfile(domain = "example.com", emailPattern = "", now = new Date(), options = {}) {
   const cleanDomain = String(domain || "example.com")
     .trim()
     .toLowerCase()
@@ -1760,28 +1795,41 @@ export function generateQaFormProfile(domain = "example.com", emailPattern = "",
   const d = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
   const pad = (n) => String(n).padStart(2, "0");
   const ts = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
-  const rawPattern = String(emailPattern || "").trim();
-  const email = (rawPattern || "qa+{{domain}}@example.com")
+  const randomize = Boolean(options?.randomize);
+  const seed = typeof options?.seed === "number" ? Math.abs(options.seed) : Math.floor(Math.random() * 100000);
+  const persona = randomize ? QA_PERSONAS[seed % QA_PERSONAS.length] : QA_PERSONAS[0];
+  const rand = String((seed % 8999) + 1000);
+
+  let email = (String(emailPattern || "").trim() || "qa+{{domain}}@example.com")
     .replaceAll("{{domain}}", cleanDomain)
-    .replaceAll("{{ts}}", ts);
+    .replaceAll("{{ts}}", ts)
+    .replaceAll("{{rand}}", rand);
+
+  if (randomize && !String(emailPattern || "").includes("{{rand}}") && !String(emailPattern || "").includes("{{ts}}")) {
+    const at = email.indexOf("@");
+    if (at > 0) {
+      email = `${email.slice(0, at)}-${rand}${email.slice(at)}`;
+    }
+  }
 
   return {
-    firstName: "Alex",
-    lastName: "Morgan",
-    fullName: "Alex Morgan",
+    firstName: persona.firstName,
+    lastName: persona.lastName,
+    fullName: `${persona.firstName} ${persona.lastName}`,
     email,
-    phone: "(949) 555-0194",
-    company: "Northstar Digital",
+    phone: persona.phone,
+    company: persona.company,
     website: `https://${cleanDomain}`,
-    street: "100 Spectrum Center Dr",
-    city: "Irvine",
-    state: "CA",
-    zip: "92618",
+    street: persona.street,
+    city: persona.city,
+    state: persona.state,
+    zip: persona.zip,
     country: "United States",
     subject: "Website migration QA test",
     message: "Automated QA form check — please confirm form delivery and autoresponder.",
     date: d.toISOString().slice(0, 10),
     number: "5",
+    password: "QaTest!2026#9",
   };
 }
 
@@ -1792,7 +1840,7 @@ const SKIP_FIELD_TYPES = new Set([
   "reset",
   "image",
   "file",
-  "password",
+  "search",
 ]);
 
 const SENSITIVE_OR_BOT_RE =
@@ -1801,13 +1849,15 @@ const SENSITIVE_OR_BOT_RE =
 /**
  * Classifies a DOM form field to determine which QA value type should be filled (or "skip").
  */
-export function classifyFormField(meta = {}) {
+export function classifyFormField(meta = {}, options = {}) {
   if (!meta || typeof meta !== "object") return "skip";
-  if (meta.hidden || meta.disabled || meta.readonly) return "skip";
+  if (meta.hidden || meta.disabled || meta.readonly || meta.ariaHidden || meta.offsetHidden) return "skip";
 
   const tag = String(meta.tag || "").toUpperCase();
   const type = String(meta.type || "text").toLowerCase().trim();
   if (SKIP_FIELD_TYPES.has(type)) return "skip";
+  if (type === "password") return options?.fillPasswords ? "password" : "skip";
+  if (String(meta.role || "").toLowerCase() === "searchbox") return "skip";
 
   const bag = [
     meta.name,
@@ -1822,6 +1872,9 @@ export function classifyFormField(meta = {}) {
     .toLowerCase();
 
   if (SENSITIVE_OR_BOT_RE.test(bag)) return "skip";
+  if (/^(?:q|s|search|query)$/i.test(String(meta.name || "").trim()) || /\bsearch\b/i.test(String(meta.placeholder || ""))) {
+    return "skip";
+  }
   if (tag === "SELECT") return "select";
   if (type === "radio") return "radio";
   if (type === "checkbox") return "checkbox";
@@ -1843,6 +1896,187 @@ export function classifyFormField(meta = {}) {
   if (/subject|topic/i.test(bag)) return "subject";
   if (/message|comment|notes|details|inquiry/i.test(bag)) return "message";
   return "text";
+}
+
+/**
+ * Self-contained page function injected via scripting.executeScript across all frames to fill visible QA forms.
+ */
+export function fillFormsInPage(prof, opts = {}) {
+  const checkConsent = opts?.checkConsent !== false;
+  const fillPasswords = Boolean(opts?.fillPasswords);
+  const showToast = Boolean(opts?.showToast);
+  const SKIP_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "file", "search"]);
+  const SKIP_RE =
+    /captcha|turnstile|recaptcha|hcaptcha|honeypot|hp_field|credit.?card|card.?num|cvv|cvc|cc-number|cc-csc|cc-exp|ssn|social.?security/i;
+
+  const labelTextFor = (el) => {
+    if (el.id) {
+      const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (lbl?.textContent) return lbl.textContent.trim();
+    }
+    return el.closest("label")?.textContent?.trim() || "";
+  };
+
+  const isVisibleField = (el) => {
+    if (el.disabled || el.readOnly) return false;
+    if (el.closest('[aria-hidden="true"]')) return false;
+    const st = getComputedStyle(el);
+    if (st.display === "none" || st.visibility === "hidden" || st.opacity === "0" || st.pointerEvents === "none") {
+      return false;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return false;
+    if (el.offsetParent === null && st.position !== "fixed") return false;
+    return true;
+  };
+
+  const kindOf = (el) => {
+    if (!isVisibleField(el)) return "skip";
+    const type = String(el.type || "text").toLowerCase().trim();
+    if (SKIP_TYPES.has(type)) return "skip";
+    if (type === "password") return fillPasswords ? "password" : "skip";
+    if ((el.getAttribute("role") || "").toLowerCase() === "searchbox") return "skip";
+
+    const bag = [
+      el.name,
+      el.id,
+      el.getAttribute("autocomplete"),
+      el.getAttribute("placeholder"),
+      el.getAttribute("aria-label"),
+      labelTextFor(el),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    if (SKIP_RE.test(bag)) return "skip";
+    if (/^(?:q|s|search|query)$/i.test((el.name || "").trim()) || /\bsearch\b/i.test(el.getAttribute("placeholder") || "")) {
+      return "skip";
+    }
+    if (el.tagName === "SELECT") return "select";
+    if (type === "radio") return "radio";
+    if (type === "checkbox") return "checkbox";
+    if (el.tagName === "TEXTAREA") return "message";
+    if (type === "email" || /\bemail\b|e-mail/i.test(bag)) return "email";
+    if (type === "tel" || /phone|\btel\b|mobile|cell/i.test(bag)) return "phone";
+    if (type === "url" || /website|\burl\b|domain|homepage/i.test(bag)) return "website";
+    if (type === "date") return "date";
+    if (type === "number") return "number";
+    if (/first.?name|fname|given-name/i.test(bag)) return "firstName";
+    if (/last.?name|lname|family-name|surname/i.test(bag)) return "lastName";
+    if (/full.?name|your.?name|^name$|contact.?name/i.test(bag)) return "fullName";
+    if (/company|organization|\borg\b|business|agency/i.test(bag)) return "company";
+    if (/zip|postal/i.test(bag)) return "zip";
+    if (/city|town/i.test(bag)) return "city";
+    if (/state|province|region/i.test(bag)) return "state";
+    if (/country/i.test(bag)) return "country";
+    if (/address|street/i.test(bag)) return "street";
+    if (/subject|topic/i.test(bag)) return "subject";
+    if (/message|comment|notes|details|inquiry/i.test(bag)) return "message";
+    return "text";
+  };
+
+  const setNativeVal = (el, val) => {
+    const proto =
+      el.tagName === "TEXTAREA"
+        ? HTMLTextAreaElement.prototype
+        : el.tagName === "SELECT"
+          ? HTMLSelectElement.prototype
+          : HTMLInputElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(proto, "value");
+    if (desc?.set) desc.set.call(el, val);
+    else el.value = val;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    el.dispatchEvent(new Event("blur", { bubbles: true }));
+  };
+
+  const setNativeChecked = (el, checkedVal) => {
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked");
+    if (desc?.set) desc.set.call(el, checkedVal);
+    else el.checked = checkedVal;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  let filled = 0;
+  const radioHandled = new Set();
+  for (const el of document.querySelectorAll("input, textarea, select")) {
+    const k = kindOf(el);
+    if (k === "skip") continue;
+
+    if (k === "select") {
+      const optsList = Array.from(el.options || []);
+      const pick = optsList.find((o, i) => i > 0 && !o.disabled && o.value) || optsList.find((o) => !o.disabled && o.value);
+      if (pick) {
+        setNativeVal(el, pick.value);
+        filled += 1;
+      }
+    } else if (k === "radio") {
+      const rName = el.name || el.id || String(filled);
+      if (!radioHandled.has(rName)) {
+        radioHandled.add(rName);
+        setNativeChecked(el, true);
+        filled += 1;
+      }
+    } else if (k === "checkbox") {
+      if (checkConsent || el.required) {
+        setNativeChecked(el, true);
+        filled += 1;
+      }
+    } else {
+      const val = prof?.[k] || "QA Test Input";
+      setNativeVal(el, val);
+      filled += 1;
+    }
+  }
+
+  if (showToast && window === window.top && document.body) {
+    document.getElementById("__cmh_qa_toast__")?.remove();
+    const toast = document.createElement("div");
+    toast.id = "__cmh_qa_toast__";
+    toast.style.cssText =
+      "position:fixed;right:18px;bottom:18px;z-index:2147483647;background:#5b21b6;color:#fff;border:2px solid #111827;border-radius:999px;padding:8px 14px;font:700 12.5px/1.3 -apple-system,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,0.28);";
+    toast.textContent = filled > 0 ? `Change My Host: Filled ${filled} fields ✓` : "Change My Host: No visible form fields found";
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2200);
+  }
+  return filled;
+}
+
+/**
+ * Self-contained page function injected via scripting.executeScript across all frames to clear filled QA fields.
+ */
+export function clearFormsInPage() {
+  let cleared = 0;
+  for (const el of document.querySelectorAll("input, textarea, select")) {
+    if (el.disabled || el.readOnly) continue;
+    const type = String(el.type || "text").toLowerCase();
+    if (["hidden", "submit", "button", "reset", "image", "file"].includes(type)) continue;
+    if (type === "checkbox" || type === "radio") {
+      if (el.checked) {
+        const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked");
+        if (desc?.set) desc.set.call(el, false);
+        else el.checked = false;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        cleared += 1;
+      }
+    } else if (el.tagName === "SELECT") {
+      if (el.selectedIndex > 0) {
+        el.selectedIndex = 0;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        cleared += 1;
+      }
+    } else if (el.value) {
+      const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const desc = Object.getOwnPropertyDescriptor(proto, "value");
+      if (desc?.set) desc.set.call(el, "");
+      else el.value = "";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      cleared += 1;
+    }
+  }
+  return cleared;
 }
 
 function robotsRuleMatches(pattern, targetPath) {
@@ -1947,10 +2181,12 @@ export function analyzeIndexability(snapshot = {}, robotsTxt = {}, liveHeaders =
   const headerBlocked = /\bnoindex\b|\bnone\b/i.test(xRobotsTag);
 
   let pageUrl = String(snapshot?.url || "").trim();
+  let pageOrigin = "https://example.com";
   let pagePath = "/";
   let pageDomain = "";
   try {
     const parsed = new URL(pageUrl || "https://example.com/");
+    pageOrigin = parsed.origin;
     pagePath = `${parsed.pathname}${parsed.search}` || "/";
     pageDomain = parsed.hostname;
   } catch {
@@ -1966,6 +2202,26 @@ export function analyzeIndexability(snapshot = {}, robotsTxt = {}, liveHeaders =
   const pageNorm = normalizeCanonicalUrl(pageUrl);
   const canonicalNorm = normalizeCanonicalUrl(canonicalRaw);
   const canonicalMatches = !canonicalRaw ? null : pageNorm === canonicalNorm;
+
+  const metaRefresh = String(snapshot?.metaRefresh || "").trim();
+  const hreflangCount = Array.isArray(snapshot?.hreflangs) ? snapshot.hreflangs.length : 0;
+
+  let canonicalDetail = !canonicalRaw
+    ? "Missing rel=canonical"
+    : canonicalMatches
+      ? "Self-canonical ✓"
+      : canonicalRaw;
+  if (canonicalRaw && canonicalMatches === false && pageUrl) {
+    try {
+      const pu = new URL(pageUrl);
+      const cu = new URL(canonicalRaw);
+      if (pu.protocol !== cu.protocol || pu.hostname !== cu.hostname) {
+        canonicalDetail = `Mismatch (${cu.protocol}//${cu.hostname})`;
+      }
+    } catch {
+      // Keep raw URL string.
+    }
+  }
 
   const isBlocked = metaBlocked || headerBlocked || !robotsEval.allowed;
   const status = isBlocked
@@ -2015,14 +2271,26 @@ export function analyzeIndexability(snapshot = {}, robotsTxt = {}, liveHeaders =
     {
       id: "canonical",
       label: "Canonical",
-      value: !canonicalRaw
-        ? "Missing rel=canonical"
-        : canonicalMatches
-          ? "Self-canonical ✓"
-          : canonicalRaw,
+      value: canonicalDetail,
       status: !canonicalRaw ? "warn" : canonicalMatches ? "ok" : "warn",
     },
   ];
+  if (metaRefresh) {
+    signals.push({
+      id: "meta-refresh",
+      label: "Meta refresh",
+      value: metaRefresh.slice(0, 48),
+      status: "warn",
+    });
+  }
+  if (hreflangCount > 0) {
+    signals.push({
+      id: "hreflang",
+      label: "Hreflang tags",
+      value: `${hreflangCount} alternate locale${hreflangCount === 1 ? "" : "s"}`,
+      status: "ok",
+    });
+  }
 
   const cleanDomain = pageDomain.replace(/^www\./, "");
   return {
@@ -2040,6 +2308,8 @@ export function analyzeIndexability(snapshot = {}, robotsTxt = {}, liveHeaders =
       googleDomainIndex: `https://www.google.com/search?q=${encodeURIComponent(`site:${cleanDomain}`)}`,
       richResults: `https://search.google.com/test/rich-results?url=${encodeURIComponent(pageUrl || `https://${cleanDomain}/`)}`,
       wayback: `https://web.archive.org/web/*/${pageUrl || `https://${cleanDomain}/`}`,
+      robotsTxtUrl: `${pageOrigin}/robots.txt`,
+      sitemapXmlUrl: `${pageOrigin}/sitemap.xml`,
     },
   };
 }
@@ -2065,9 +2335,10 @@ export function analyzeMobileReadiness(responsive = {}) {
   const bodyFontPx = cleanMetric(responsive.bodyFontPx, false);
   const bodyFontOk = bodyFontPx === null || bodyFontPx >= 14;
   const smallTapTargets = Math.max(0, cleanMetric(responsive.smallTapTargets) ?? 0);
-  const overflowSelectors = Array.isArray(responsive.overflowSelectors)
-    ? responsive.overflowSelectors.slice(0, 4)
-    : [];
+  const overflowSelectors =
+    overflowPx > 2 && Array.isArray(responsive.overflowSelectors)
+      ? responsive.overflowSelectors.slice(0, 5)
+      : [];
 
   let breakpoint = "xs";
   if (innerWidth >= 1536) breakpoint = "2xl";

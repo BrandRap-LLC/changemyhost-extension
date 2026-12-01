@@ -30,12 +30,13 @@ Built by Change My Host, Site & Host Inspector checks the active tab or any doma
 
 Privacy: Zero background tracking, zero analytics inside the extension. Runs strictly on click.
 
-### Permission Justifications (v1.6.0 Reviewers — Zero New Permissions)
+### Permission Justifications (v1.7.0 Reviewers)
 - **`activeTab` & `scripting`:** Reads only the active tab's URL, DOM signals, and Navigation Timing vitals when the user clicks the toolbar icon (or **Active tab ↻**). No `<all_urls>` host access.
-- **`optional_permissions: ["tabs"]`:** Requested **only** when the user explicitly clicks **Scan open tabs** to collect open public URLs in the current window and pass their domains to `https://changemyhost.com/tools/bulk-audit/?sites=...`.
+- **`contextMenus`:** Registers the optional right-click **Fill forms (Change My Host)** menu item so testers can trigger the QA Form Filler without opening the popup (zero browser permission warning prompt).
+- **`optional_permissions: ["tabs"]`:** Requested **only** when the user explicitly clicks **Scan tabs** to collect open public URLs in the current window and pass their domains to `https://changemyhost.com/tools/bulk-audit/?sites=...`.
 - **`sidePanel` (Chrome/Edge):** Allows the user to dock the inspector into the native browser Side Panel via the topbar button.
-- **`storage`:** Stores local inspection history (max 20), pinned Before/After migration snapshots, and dismissible UI preferences locally.
-- **`browsingData` & `cookies`:** Used strictly on user click of **Clear site data** to clear cache/storage/cookies for the active tab's origin only.
+- **`storage`:** Stores local inspection history (max 20), pinned Before/After migration snapshots, and optional UI/QA-fill preferences locally.
+- **`browsingData` & `cookies`:** Used strictly on user click of **Clear site data** or **Security → Cookies** actions for the inspected domain only.
 - **`https://changemyhost.com/*` (host permission):** Queries public lookup APIs (`/api/lookup` and `/api/dns-propagation`) on user click.
 
 ---

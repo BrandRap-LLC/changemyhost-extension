@@ -26,6 +26,7 @@ import {
   evaluateRobotsTxtForPath,
   externalToolLinks,
   extractHostname,
+  extractLocalDevHost,
   formatCurlCommand,
   formatHistoryCsv,
   formatMarkdownReport,
@@ -595,7 +596,19 @@ test("computeRenewalOpportunity flags shock hosts and slow sites while staying s
   assert.match(slowCustom?.badge ?? "", /920 ms TTFB/);
 });
 
-test("generateQaFormProfile and classifyFormField support QA tokens and skip bots/passwords/cards", () => {
+test("extractLocalDevHost accepts localhost/private staging URLs and rejects public or browser URLs", () => {
+  assert.deepEqual(extractLocalDevHost("http://localhost:3000/checkout"), {
+    host: "localhost",
+    label: "localhost:3000",
+    origin: "http://localhost:3000",
+  });
+  assert.equal(extractLocalDevHost("https://myclient.local/pricing")?.host, "myclient.local");
+  assert.equal(extractLocalDevHost("http://127.0.0.1:8080")?.host, "127.0.0.1");
+  assert.equal(extractLocalDevHost("https://stripe.com"), null);
+  assert.equal(extractLocalDevHost("chrome://extensions"), null);
+});
+
+test("generateQaFormProfile and classifyFormField support personas, search/hidden filtering, and opt-in password", () => {
   const fixedDate = new Date("2026-11-30T15:05:00Z");
   const def = generateQaFormProfile("https://www.AcmeDental.com/contact/", "", fixedDate);
   assert.equal(def.email, "qa+acmedental.com@example.com");
@@ -604,19 +617,32 @@ test("generateQaFormProfile and classifyFormField support QA tokens and skip bot
   const custom = generateQaFormProfile("client.io", "samyar+{{domain}}+{{ts}}@agency.com", fixedDate);
   assert.equal(custom.email, "samyar+client.io+202611301505@agency.com");
 
+  const randomized = generateQaFormProfile("client.io", "qa@agency.com", fixedDate, {
+    randomize: true,
+    seed: 1235,
+  });
+  assert.equal(randomized.firstName, "Riley");
+  assert.match(randomized.email, /^qa-\d{4}@agency\.com$/);
+  assert.ok(randomized.password.length >= 10);
+
   assert.equal(classifyFormField({ type: "email", name: "your-email" }), "email");
   assert.equal(classifyFormField({ type: "text", name: "fname", label: "First Name" }), "firstName");
   assert.equal(classifyFormField({ type: "tel", name: "phone_num" }), "phone");
   assert.equal(classifyFormField({ tag: "SELECT", name: "service" }), "select");
   assert.equal(classifyFormField({ type: "checkbox", name: "agree_terms" }), "checkbox");
   assert.equal(classifyFormField({ type: "password", name: "pw" }), "skip");
+  assert.equal(classifyFormField({ type: "password", name: "pw" }, { fillPasswords: true }), "password");
+  assert.equal(classifyFormField({ type: "search", name: "s" }), "skip");
+  assert.equal(classifyFormField({ type: "text", name: "s", placeholder: "Search site…" }), "skip");
+  assert.equal(classifyFormField({ type: "text", name: "email", ariaHidden: true }), "skip");
+  assert.equal(classifyFormField({ type: "text", name: "email", offsetHidden: true }), "skip");
   assert.equal(classifyFormField({ type: "hidden", name: "token" }), "skip");
   assert.equal(classifyFormField({ type: "text", name: "cf-turnstile-response" }), "skip");
   assert.equal(classifyFormField({ type: "text", name: "cc-number", autocomplete: "cc-number" }), "skip");
   assert.equal(classifyFormField({ type: "text", name: "honeypot", hidden: false }), "skip");
 });
 
-test("evaluateRobotsTxtForPath and analyzeIndexability handle meta noindex, X-Robots-Tag, longest-match Allow, and canonicals", () => {
+test("evaluateRobotsTxtForPath and analyzeIndexability handle meta noindex, X-Robots-Tag, longest-match Allow, metaRefresh, and canonicals", () => {
   const txt = [
     "User-agent: *",
     "Disallow: /wp-admin/",
@@ -638,13 +664,22 @@ test("evaluateRobotsTxtForPath and analyzeIndexability handle meta noindex, X-Ro
   assert.equal(hdrBlocked.badge, "BLOCKED");
   assert.match(hdrBlocked.summary, /X-Robots-Tag/);
   assert.match(hdrBlocked.links.googleUrlIndex, /site%3Ahttps/);
+  assert.equal(hdrBlocked.links.robotsTxtUrl, "https://example.com/robots.txt");
+  assert.equal(hdrBlocked.links.sitemapXmlUrl, "https://example.com/sitemap.xml");
 
   const canonicalized = analyzeIndexability(
-    { url: "https://example.com/landing/?utm=1", canonical: "https://example.com/canonical-page/" },
+    {
+      url: "https://www.example.com/landing/?utm=1",
+      canonical: "https://example.com/landing/",
+      metaRefresh: "0;url=https://example.com/new/",
+      hreflangs: ["en", "es"],
+    },
     { status: 200, text: txt },
     null,
   );
   assert.equal(canonicalized.status, "canonicalized");
+  assert.ok(canonicalized.signals.some((s) => s.id === "meta-refresh"));
+  assert.ok(canonicalized.signals.some((s) => s.id === "hreflang" && s.value.includes("2 alternate")));
 
   const ok = analyzeIndexability(
     { url: "https://example.com/about/", canonical: "https://example.com/about" },
@@ -663,11 +698,12 @@ test("analyzeMobileReadiness detects overflow, missing viewport, small fonts, an
     viewportMeta: "width=device-width, initial-scale=1",
     bodyFontPx: 16,
     smallTapTargets: 0,
-    overflowSelectors: [],
+    overflowSelectors: ["ignored-when-no-overflow"],
   });
   assert.equal(clean.status, "ok");
   assert.equal(clean.breakpoint, "xs");
   assert.equal(clean.overflowPx, 0);
+  assert.deepEqual(clean.overflowSelectors, []);
 
   const broken = analyzeMobileReadiness({
     innerWidth: 390,
@@ -715,7 +751,7 @@ test("analyzeMediaAssets and classifyCookie flag heavy media and cache-bypass co
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {
   const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
-  assert.equal(chromeManifest.version, "1.6.0");
+  assert.equal(chromeManifest.version, "1.7.0");
   assert.ok(chromeManifest.description.length <= 112);
   assert.deepEqual(chromeManifest.permissions, [
     "activeTab",
@@ -723,6 +759,7 @@ test("build artifacts exist and manifests are valid for Chrome, Firefox, and Saf
     "storage",
     "browsingData",
     "cookies",
+    "contextMenus",
     "sidePanel",
   ]);
   assert.deepEqual(chromeManifest.optional_permissions, ["tabs"]);
@@ -730,8 +767,9 @@ test("build artifacts exist and manifests are valid for Chrome, Firefox, and Saf
   assert.equal(chromeManifest.background?.service_worker, "background.js");
 
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
-  assert.equal(ffManifest.version, "1.6.0");
+  assert.equal(ffManifest.version, "1.7.0");
   assert.deepEqual(ffManifest.optional_permissions, ["tabs"]);
+  assert.equal(ffManifest.permissions.includes("contextMenus"), true);
   assert.equal(ffManifest.permissions.includes("sidePanel"), false);
   assert.equal(ffManifest.side_panel, undefined);
   assert.equal(ffManifest.sidebar_action?.default_panel, "popup.html?mode=sidepanel");

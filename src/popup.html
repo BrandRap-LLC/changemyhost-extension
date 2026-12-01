@@ -23,7 +23,7 @@
         <button id="refresh-active-tab-btn" type="button" class="topbar-btn hidden" title="Inspect the currently active browser tab">
           Active tab ↻
         </button>
-        <span class="pill">Site Inspector v1.6</span>
+        <span class="pill">Site Inspector v1.7</span>
       </div>
     </header>
 
@@ -73,13 +73,27 @@
           </div>
         </div>
 
-        <div class="dev-bar" role="toolbar" aria-label="Quick developer tools">
+        <div id="glance-bar" class="glance-bar hidden" role="navigation" aria-label="Quick health summary">
+          <button id="glance-grade-btn" type="button" class="glance-pill is-neutral" data-jump="overview">—</button>
+          <button id="glance-index-btn" type="button" class="glance-pill is-neutral" data-jump="seo">—</button>
+          <button id="glance-mobile-btn" type="button" class="glance-pill is-neutral" data-jump="mobile">—</button>
+        </div>
+
+        <div class="dev-bar" role="toolbar" aria-label="Primary quick tools">
           <div class="dev-split">
-            <button id="fill-forms-btn" type="button" class="dev-btn" title="Auto-fill visible forms with realistic QA data (Alt+Shift+F)">Fill forms</button>
-            <button id="qa-settings-btn" type="button" class="dev-gear-btn" aria-expanded="false" aria-controls="qa-fill-settings" title="Configure custom QA test email">⚙</button>
+            <button id="fill-forms-btn" type="button" class="dev-btn" title="Auto-fill visible forms with realistic QA data (Alt+Shift+F or right-click)">Fill forms</button>
+            <button id="qa-settings-btn" type="button" class="dev-gear-btn" aria-expanded="false" aria-controls="qa-fill-settings" title="Configure QA Form Filler persona, email &amp; password">⚙</button>
           </div>
-          <button id="screenshot-btn" type="button" class="dev-btn" title="Capture a clean PNG screenshot of the visible tab">Screenshot</button>
-          <button id="bulk-tabs-btn" type="button" class="dev-btn" title="Scan all open tabs in this window with Change My Host Bulk Agency Scanner">Scan open tabs</button>
+          <div class="dev-split">
+            <button id="screenshot-btn" type="button" class="dev-btn" title="Copy PNG screenshot of visible tab to clipboard (downloads if clipboard blocks)">Screenshot</button>
+            <button id="screenshot-save-btn" type="button" class="dev-gear-btn" title="Download visible tab PNG file">↓</button>
+          </div>
+          <button id="bulk-tabs-btn" type="button" class="dev-btn" title="Scan all open tabs in this window with Change My Host Bulk Agency Scanner">Scan tabs</button>
+          <button id="more-tools-btn" type="button" class="dev-btn" aria-expanded="false" aria-controls="more-tools-row">More ▾</button>
+        </div>
+
+        <div id="more-tools-row" class="dev-bar dev-bar-more hidden" role="toolbar" aria-label="More developer tools">
+          <button id="clear-forms-btn" type="button" class="dev-btn" title="Reset filled inputs, selects &amp; checkboxes on this page">Clear forms</button>
           <button id="pin-before-btn" type="button" class="dev-btn" title="Pin current site state as Before snapshot for Migration Diff">Pin Before</button>
           <button id="clear-site-btn" type="button" class="dev-btn" title="Clear cookies, storage &amp; cache for this site and reload">Clear site data</button>
           <button id="hover-inspect-btn" type="button" class="dev-btn" title="Hover any element on the page to inspect font &amp; hex color">Font / color</button>
@@ -91,7 +105,7 @@
             <h2 class="sec-title">QA Form Filler settings</h2>
             <span class="sec-muted">Saved locally</span>
           </div>
-          <label class="qa-field-lbl" for="qa-email-input">Test email template (supports {{domain}}, {{ts}})</label>
+          <label class="qa-field-lbl" for="qa-email-input">Test email template ({{domain}}, {{ts}}, {{rand}})</label>
           <div class="qa-email-row">
             <input
               id="qa-email-input"
@@ -107,6 +121,15 @@
             <input id="qa-consent-checkbox" type="checkbox" checked />
             <span>Auto-check consent / terms checkboxes</span>
           </label>
+          <label class="qa-check-row">
+            <input id="qa-randomize-checkbox" type="checkbox" checked />
+            <span>Randomize persona &amp; email each click (avoids duplicate errors)</span>
+          </label>
+          <label class="qa-check-row">
+            <input id="qa-password-checkbox" type="checkbox" />
+            <span>Fill password fields (QaTest!2026#9)</span>
+          </label>
+          <p class="row-detail">Tip: Right-click any page → Fill forms, or press Alt+Shift+F.</p>
         </form>
 
         <div class="tab-bar" role="tablist" aria-label="Inspector sections">
@@ -120,6 +143,17 @@
             data-tab="overview"
           >
             Overview
+          </button>
+          <button
+            id="tab-mobile"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-mobile"
+            data-tab="mobile"
+          >
+            Mobile
           </button>
           <button
             id="tab-stack"
@@ -191,6 +225,50 @@
 
           <dl id="report-rows" class="rows"></dl>
 
+          <div class="quick-links">
+            <a id="compare-link" href="https://changemyhost.com/tools/compare-sites/" target="_blank" rel="noopener noreferrer">
+              Compare vs rival ↗
+            </a>
+            <a id="pagespeed-link" href="https://pagespeed.web.dev/" target="_blank" rel="noopener noreferrer">
+              PageSpeed ↗
+            </a>
+            <a id="mxtoolbox-link" href="https://mxtoolbox.com/" target="_blank" rel="noopener noreferrer">
+              MXToolbox ↗
+            </a>
+          </div>
+        </div>
+
+        <div id="panel-mobile" class="hidden" role="tabpanel" aria-labelledby="tab-mobile">
+          <p id="mobile-tab-note" class="note hidden"></p>
+
+          <div id="responsive-card" class="sec-card hidden">
+            <div class="sec-card-head">
+              <h2 class="sec-title">Mobile &amp; responsive</h2>
+              <div class="history-actions">
+                <span id="responsive-viewport-pill" class="badge tone-ok hidden"></span>
+                <button id="highlight-overflow-btn" type="button" class="mini-btn" title="Outline overflowing elements on the page">Highlight</button>
+              </div>
+            </div>
+            <div id="responsive-grid" class="diff-grid"></div>
+            <div id="responsive-selectors" class="stack-chips hidden"></div>
+            <div class="viewport-presets" role="group" aria-label="Open tab at device size">
+              <button type="button" class="mini-btn preset-btn" data-w="390" data-h="844">390×844 Mobile</button>
+              <button type="button" class="mini-btn preset-btn" data-w="768" data-h="1024">768×1024 Tablet</button>
+              <button type="button" class="mini-btn preset-btn" data-w="1280" data-h="800">1280×800 Laptop</button>
+              <button type="button" class="mini-btn preset-btn" data-w="1440" data-h="900">1440×900 Desktop</button>
+            </div>
+            <div class="viewport-actions">
+              <button id="rotate-presets-btn" type="button" class="mini-btn">Rotate ↻</button>
+              <button id="compare-viewports-btn" type="button" class="mini-btn">Side-by-side 390 + 1440</button>
+            </div>
+            <form id="custom-vp-form" class="custom-vp-form">
+              <input id="custom-vp-w" type="number" min="240" max="3840" placeholder="W (e.g. 430)" aria-label="Custom viewport width" />
+              <span class="sec-muted">×</span>
+              <input id="custom-vp-h" type="number" min="240" max="2160" placeholder="H (e.g. 932)" aria-label="Custom viewport height" />
+              <button type="submit" class="mini-btn">Launch</button>
+            </form>
+          </div>
+
           <div id="vitals-card" class="sec-card hidden">
             <div class="sec-card-head">
               <h2 class="sec-title">Live tab vitals</h2>
@@ -203,21 +281,6 @@
             </div>
           </div>
 
-          <div id="responsive-card" class="sec-card hidden">
-            <div class="sec-card-head">
-              <h2 class="sec-title">Mobile &amp; responsive</h2>
-              <span id="responsive-viewport-pill" class="badge tone-ok hidden"></span>
-            </div>
-            <div id="responsive-grid" class="diff-grid"></div>
-            <div id="responsive-selectors" class="stack-chips hidden"></div>
-            <div class="viewport-presets" role="group" aria-label="Open tab at device size">
-              <button type="button" class="mini-btn preset-btn" data-w="390" data-h="844">390 Mobile</button>
-              <button type="button" class="mini-btn preset-btn" data-w="768" data-h="1024">768 Tablet</button>
-              <button type="button" class="mini-btn preset-btn" data-w="1280" data-h="800">1280 Laptop</button>
-              <button type="button" class="mini-btn preset-btn" data-w="1440" data-h="900">1440 Desktop</button>
-            </div>
-          </div>
-
           <div id="media-card" class="sec-card hidden">
             <div class="sec-card-head">
               <h2 class="sec-title">Images &amp; media</h2>
@@ -225,35 +288,6 @@
             </div>
             <div id="media-metrics" class="vitals-grid"></div>
             <ul id="media-heavy-list" class="sec-list hidden"></ul>
-          </div>
-
-          <div id="renewal-card" class="renewal-card hidden">
-            <div class="renewal-head">
-              <span id="renewal-badge" class="badge tone-ok"></span>
-              <button id="hide-tips-btn" type="button" class="mini-btn">Hide tips</button>
-            </div>
-            <p id="renewal-headline" class="renewal-headline"></p>
-            <p id="renewal-detail" class="renewal-detail"></p>
-            <div class="renewal-links">
-              <a id="renewal-cta-link" href="https://changemyhost.com/contact/?from=extension" target="_blank" rel="noopener noreferrer" class="renewal-cta">
-                Get $0 moving plan →
-              </a>
-              <a id="renewal-guide-link" href="https://changemyhost.com/migration/" target="_blank" rel="noopener noreferrer" class="renewal-guide hidden">
-                Migration guide ↗
-              </a>
-            </div>
-          </div>
-
-          <div class="quick-links">
-            <a id="compare-link" href="https://changemyhost.com/tools/compare-sites/" target="_blank" rel="noopener noreferrer">
-              Compare vs rival ↗
-            </a>
-            <a id="pagespeed-link" href="https://pagespeed.web.dev/" target="_blank" rel="noopener noreferrer">
-              PageSpeed ↗
-            </a>
-            <a id="mxtoolbox-link" href="https://mxtoolbox.com/" target="_blank" rel="noopener noreferrer">
-              MXToolbox ↗
-            </a>
           </div>
         </div>
 
@@ -298,6 +332,8 @@
               <a id="idx-google-site" href="https://www.google.com/" target="_blank" rel="noopener noreferrer">Google Site ↗</a>
               <a id="idx-rich-results" href="https://search.google.com/test/rich-results" target="_blank" rel="noopener noreferrer">Rich Results ↗</a>
               <a id="idx-wayback" href="https://web.archive.org/" target="_blank" rel="noopener noreferrer">Wayback ↗</a>
+              <a id="idx-robots-url" href="/robots.txt" target="_blank" rel="noopener noreferrer">robots.txt ↗</a>
+              <a id="idx-sitemap-url" href="/sitemap.xml" target="_blank" rel="noopener noreferrer">sitemap.xml ↗</a>
             </div>
           </div>
 
@@ -311,7 +347,10 @@
           <div id="broken-links-card" class="sec-card hidden">
             <div class="sec-card-head">
               <h2 class="sec-title">Internal link check</h2>
-              <button id="check-links-btn" type="button" class="mini-btn">Check links</button>
+              <div class="history-actions">
+                <button id="check-links-btn" type="button" class="mini-btn">Check links</button>
+                <button id="clear-links-btn" type="button" class="mini-btn hidden">Clear</button>
+              </div>
             </div>
             <p id="broken-links-status" class="sec-muted">Scan up to 50 internal links on this tab for 404/500 errors.</p>
             <ul id="broken-links-list" class="sec-list outline-list hidden"></ul>
@@ -377,6 +416,18 @@
               <span id="cookies-title" class="sec-title">Cookies (0)</span>
               <span id="cookies-bypass-badge" class="badge tone-ok hidden"></span>
             </summary>
+            <div class="cookies-toolbar">
+              <input
+                id="cookies-filter-input"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Filter cookies…"
+                aria-label="Filter cookies"
+              />
+              <button id="cookies-copy-btn" type="button" class="mini-btn">Copy JSON</button>
+              <button id="cookies-clear-bypass-btn" type="button" class="mini-btn hidden">Clear cache-bypass</button>
+            </div>
             <ul id="cookies-list" class="sec-list outline-list"></ul>
           </details>
         </div>

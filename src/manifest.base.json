@@ -2,10 +2,10 @@
   "manifest_version": 3,
   "name": "Change My Host — Site & Host Inspector",
   "short_name": "Change My Host",
-  "version": "1.6.0",
-  "description": "A–F grade, host, QA Form Filler, Indexability/Robots, Responsive QA, Vitals, Diff & DNS.",
+  "version": "1.7.0",
+  "description": "A–F grade, host, right-click Form Filler, Indexability, Mobile Overflow QA, Vitals, Diff & DNS.",
   "homepage_url": "https://changemyhost.com/extension/",
-  "permissions": ["activeTab", "scripting", "storage", "browsingData", "cookies"],
+  "permissions": ["activeTab", "scripting", "storage", "browsingData", "cookies", "contextMenus"],
   "optional_permissions": ["tabs"],
   "host_permissions": ["https://changemyhost.com/*"],
   "action": {
