@@ -62,11 +62,14 @@ Runs strictly on demand when you click the toolbar icon. Zero background trackin
 - `browsingData` & `cookies`: clears cache/storage/cookies ONLY for the active site's origin when you click **Clear site data**.
 - `host_permissions` (`https://changemyhost.com/*`): queries `https://changemyhost.com/api/lookup` and `/api/dns-propagation`.
 
-## Build & Test
+## Build, Test & 1-Command Release
 
 ```bash
-npm run build   # Generates dist/changemyhost-chrome-edge.zip, dist/changemyhost-firefox.zip, and safari/ Xcode project
-npm test        # Runs unit tests and verifies all build artifacts
+npm run build                        # Build Chrome/Edge & Firefox ZIPs + Safari version bump
+npm test                             # Run unit tests + manifest/release checks
+npm run hooks:install                # Install local .githooks/pre-push checks
+npm run setup-secrets -- status      # Check Chrome / Firefox / Edge / Apple Keychain setup
+npm run ship -- 1.9.0 --dry-run      # Preview bump -> build -> GitHub release -> stores -> website deploy
 ```
 
 ## Load Locally

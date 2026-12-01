@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { isValidSemver, semverToBuildNumber } from "./bump-version.mjs";
+import { STORE_SCHEMAS } from "./keychain.mjs";
+import { createAmoJwt } from "./publish-stores.mjs";
 import {
   analyzeIndexability,
   analyzeMediaAssets,
@@ -47,6 +51,7 @@ import {
 } from "../src/lib.js";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const PKG = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 
 test("extractHostname parses public URLs and rejects internal/private targets", () => {
   assert.equal(extractHostname("https://www.Example.com/pricing/"), "www.example.com");
@@ -799,7 +804,7 @@ test("parseSitemapXml, evaluateSocialPreview, formatBrokenLinksExport, and fillS
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {
   const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
-  assert.equal(chromeManifest.version, "1.8.0");
+  assert.equal(chromeManifest.version, PKG.version);
   assert.ok(chromeManifest.description.length <= 132);
   assert.deepEqual(chromeManifest.permissions, [
     "activeTab",
@@ -815,7 +820,7 @@ test("build artifacts exist and manifests are valid for Chrome, Firefox, and Saf
   assert.equal(chromeManifest.background?.service_worker, "background.js");
 
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
-  assert.equal(ffManifest.version, "1.8.0");
+  assert.equal(ffManifest.version, PKG.version);
   assert.deepEqual(ffManifest.optional_permissions, ["tabs"]);
   assert.equal(ffManifest.permissions.includes("contextMenus"), true);
   assert.equal(ffManifest.permissions.includes("sidePanel"), false);
@@ -834,4 +839,26 @@ test("build artifacts exist and manifests are valid for Chrome, Firefox, and Saf
     existsSync(join(ROOT, "safari/Change My Host Inspector/Change My Host Inspector.xcodeproj")),
     true,
   );
+});
+
+test("release helpers compute Safari build numbers, validate semver, and sign AMO HS256 JWTs", () => {
+  assert.equal(isValidSemver("1.8.0"), true);
+  assert.equal(isValidSemver("v1.8.0"), false);
+  assert.equal(semverToBuildNumber("1.8.0"), 10800);
+  assert.equal(semverToBuildNumber("2.0.5"), 20005);
+
+  assert.deepEqual(Object.keys(STORE_SCHEMAS), ["chrome", "firefox", "edge", "safari"]);
+
+  const jwt = createAmoJwt("user:123:45", "super-secret-key", 1700000000);
+  const [headerB64, payloadB64, sigB64] = jwt.split(".");
+  assert.ok(headerB64 && payloadB64 && sigB64);
+  const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+  assert.equal(payload.iss, "user:123:45");
+  assert.equal(payload.iat, 1700000000);
+  assert.equal(payload.exp, 1700000180);
+
+  const expectedSig = createHmac("sha256", "super-secret-key")
+    .update(`${headerB64}.${payloadB64}`)
+    .digest("base64url");
+  assert.equal(sigB64, expectedSig);
 });

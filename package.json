@@ -5,6 +5,11 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test scripts/test.mjs"
+    "test": "node --test scripts/test.mjs",
+    "bump": "node scripts/bump-version.mjs",
+    "setup-secrets": "node scripts/setup-secrets.mjs",
+    "publish:stores": "node scripts/publish-stores.mjs",
+    "ship": "node scripts/ship.mjs",
+    "hooks:install": "git config core.hooksPath .githooks"
   }
 }

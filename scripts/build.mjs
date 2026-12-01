@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { semverToBuildNumber } from "./bump-version.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const SRC = join(ROOT, "src");
@@ -156,15 +157,20 @@ if (hasSafariConverter()) {
   );
   rmSync(safariSrcDir, { recursive: true, force: true });
 
+  const buildNum = String(semverToBuildNumber(baseManifest.version));
   // Xcode 27's converter uses the app name for the parent bundle ID while prefixing the extension with --bundle-identifier.
   const xcproj = readFileSync(xcprojPath, "utf8")
     .replaceAll(
       '"com.changemyhost.Change-My-Host-Inspector"',
       '"com.changemyhost.inspector"',
     )
-    .replaceAll(
-      '"MARKETING_VERSION": "1.0"',
+    .replace(
+      /"MARKETING_VERSION":\s*"[^"]+"/g,
       `"MARKETING_VERSION": "${baseManifest.version}"`,
+    )
+    .replace(
+      /"CURRENT_PROJECT_VERSION":\s*"[^"]+"/g,
+      `"CURRENT_PROJECT_VERSION": "${buildNum}"`,
     )
     .replaceAll(
       '"CODE_SIGN_STYLE": "Automatic",',
@@ -234,11 +240,17 @@ button.open-preferences { padding: 10px 18px; border: 2px solid #111827; border-
   console.log("Built Chrome/Edge zip, Firefox zip, and Safari Xcode project.");
 } else {
   rmSync(safariSrcDir, { recursive: true, force: true });
+  const buildNum = String(semverToBuildNumber(baseManifest.version));
   if (existsSync(xcprojPath)) {
-    const xcproj = readFileSync(xcprojPath, "utf8").replace(
-      /"MARKETING_VERSION":\s*"[^"]+"/g,
-      `"MARKETING_VERSION": "${baseManifest.version}"`,
-    );
+    const xcproj = readFileSync(xcprojPath, "utf8")
+      .replace(
+        /"MARKETING_VERSION":\s*"[^"]+"/g,
+        `"MARKETING_VERSION": "${baseManifest.version}"`,
+      )
+      .replace(
+        /"CURRENT_PROJECT_VERSION":\s*"[^"]+"/g,
+        `"CURRENT_PROJECT_VERSION": "${buildNum}"`,
+      );
     writeFileSync(xcprojPath, xcproj);
   }
   console.log(

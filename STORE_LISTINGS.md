@@ -41,6 +41,19 @@ Privacy: Zero background tracking, zero analytics inside the extension. Runs str
 
 ---
 
+## Automated Local Publishing (Zero GitHub Actions · macOS Keychain)
+
+Store credentials live encrypted inside your macOS Keychain (`com.changemyhost.release`), never in plaintext repo files:
+
+```bash
+npm run setup-secrets -- status      # See ready vs missing stores + API dashboard links
+npm run setup-secrets -- firefox     # Configure AMO JWT issuer & secret
+npm run setup-secrets -- chrome      # Configure Chrome Web Store OAuth keys
+npm run setup-secrets -- edge        # Configure Edge Partner Center API keys
+npm run setup-secrets -- safari      # Configure App Store Connect .p8 key
+npm run ship -- 1.9.0 --headline "Short release title" --notes "Point 1|Point 2"
+```
+
 ## Publishing URLs & Packages
 
 1. **Firefox Add-ons (Free, fastest review):**

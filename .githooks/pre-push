@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+if [ "${SKIP_PREPUSH:-0}" = "1" ]; then
+  echo "Skipping pre-push checks (SKIP_PREPUSH=1)."
+  exit 0
+fi
+
+echo "Running changemyhost-extension pre-push verification..."
+node --check src/lib.js
+node --check src/popup.js
+node --check src/background.js
+node scripts/build.mjs
+node --test scripts/test.mjs
