@@ -2046,7 +2046,8 @@ export function fillFormsInPage(prof, opts = {}) {
 /**
  * Self-contained page function injected via scripting.executeScript across all frames to clear filled QA fields.
  */
-export function clearFormsInPage() {
+export function clearFormsInPage(opts = {}) {
+  const showToast = Boolean(opts?.showToast);
   let cleared = 0;
   for (const el of document.querySelectorAll("input, textarea, select")) {
     if (el.disabled || el.readOnly) continue;
@@ -2076,7 +2077,141 @@ export function clearFormsInPage() {
       cleared += 1;
     }
   }
+  if (showToast && window === window.top && document.body) {
+    document.getElementById("__cmh_qa_toast__")?.remove();
+    const toast = document.createElement("div");
+    toast.id = "__cmh_qa_toast__";
+    toast.style.cssText =
+      "position:fixed;right:18px;bottom:18px;z-index:2147483647;background:#111827;color:#fff;border:2px solid #fde047;border-radius:999px;padding:8px 14px;font:700 12.5px/1.3 -apple-system,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,0.28);";
+    toast.textContent = cleared > 0 ? `Change My Host: Cleared ${cleared} fields ✓` : "Change My Host: No filled fields to clear";
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2200);
+  }
   return cleared;
+}
+
+/**
+ * Self-contained page function injected into an active frame to fill the focused editable field only.
+ */
+export function fillSingleFieldInPage(prof, opts = {}) {
+  const checkConsent = opts?.checkConsent !== false;
+  const fillPasswords = Boolean(opts?.fillPasswords);
+  const showToast = Boolean(opts?.showToast);
+  const SKIP_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "file", "search"]);
+
+  let target = document.activeElement;
+  if (!(target instanceof Element) || !target.matches("input, textarea, select")) {
+    target = document.querySelector("input:focus, textarea:focus, select:focus");
+  }
+  if (!(target instanceof Element) || !target.matches("input, textarea, select")) {
+    return { filled: false, fieldType: "none" };
+  }
+  if (target.disabled || target.readOnly) {
+    return { filled: false, fieldType: "disabled" };
+  }
+
+  const type = String(target.type || "text").toLowerCase().trim();
+  if (SKIP_TYPES.has(type)) return { filled: false, fieldType: "skip" };
+  if (type === "password" && !fillPasswords) return { filled: false, fieldType: "password-skipped" };
+
+  let labelText = "";
+  if (target.id) {
+    const lbl = document.querySelector(`label[for="${CSS.escape(target.id)}"]`);
+    if (lbl?.textContent) labelText = lbl.textContent.trim();
+  }
+  if (!labelText) labelText = target.closest("label")?.textContent?.trim() || "";
+
+  const bag = [
+    target.name,
+    target.id,
+    target.getAttribute("autocomplete"),
+    target.getAttribute("placeholder"),
+    target.getAttribute("aria-label"),
+    labelText,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  let fieldType = "text";
+  if (type === "password") fieldType = "password";
+  else if (target.tagName === "SELECT") fieldType = "select";
+  else if (type === "radio") fieldType = "radio";
+  else if (type === "checkbox") fieldType = "checkbox";
+  else if (target.tagName === "TEXTAREA") fieldType = "message";
+  else if (type === "email" || /\bemail\b|e-mail/i.test(bag)) fieldType = "email";
+  else if (type === "tel" || /phone|\btel\b|mobile|cell/i.test(bag)) fieldType = "phone";
+  else if (type === "url" || /website|\burl\b|domain|homepage/i.test(bag)) fieldType = "website";
+  else if (type === "date") fieldType = "date";
+  else if (type === "number") fieldType = "number";
+  else if (/first.?name|fname|given-name/i.test(bag)) fieldType = "firstName";
+  else if (/last.?name|lname|family-name|surname/i.test(bag)) fieldType = "lastName";
+  else if (/full.?name|your.?name|^name$|contact.?name/i.test(bag)) fieldType = "fullName";
+  else if (/company|organization|\borg\b|business|agency/i.test(bag)) fieldType = "company";
+  else if (/zip|postal/i.test(bag)) fieldType = "zip";
+  else if (/city|town/i.test(bag)) fieldType = "city";
+  else if (/state|province|region/i.test(bag)) fieldType = "state";
+  else if (/country/i.test(bag)) fieldType = "country";
+  else if (/address|street/i.test(bag)) fieldType = "street";
+  else if (/subject|topic/i.test(bag)) fieldType = "subject";
+  else if (/message|comment|notes|details|inquiry/i.test(bag)) fieldType = "message";
+
+  const setNativeVal = (el, val) => {
+    const proto =
+      el.tagName === "TEXTAREA"
+        ? HTMLTextAreaElement.prototype
+        : el.tagName === "SELECT"
+          ? HTMLSelectElement.prototype
+          : HTMLInputElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(proto, "value");
+    if (desc?.set) desc.set.call(el, val);
+    else el.value = val;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    el.dispatchEvent(new Event("blur", { bubbles: true }));
+  };
+
+  let didFill = false;
+  if (fieldType === "select") {
+    const optsList = Array.from(target.options || []);
+    const pick = optsList.find((o, i) => i > 0 && !o.disabled && o.value) || optsList.find((o) => !o.disabled && o.value);
+    if (pick) {
+      setNativeVal(target, pick.value);
+      didFill = true;
+    }
+  } else if (fieldType === "radio" || fieldType === "checkbox") {
+    if (fieldType === "radio" || checkConsent || target.required || !target.checked) {
+      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked");
+      if (desc?.set) desc.set.call(target, true);
+      else target.checked = true;
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+      didFill = true;
+    }
+  } else {
+    setNativeVal(target, prof?.[fieldType] || "QA Test Input");
+    didFill = true;
+  }
+
+  if (didFill) {
+    const prevOutline = target.style.outline;
+    target.style.outline = "2px solid #10b981";
+    setTimeout(() => {
+      target.style.outline = prevOutline;
+    }, 1100);
+  }
+
+  if (showToast && document.body) {
+    document.getElementById("__cmh_qa_toast__")?.remove();
+    const toast = document.createElement("div");
+    toast.id = "__cmh_qa_toast__";
+    toast.style.cssText =
+      "position:fixed;right:18px;bottom:18px;z-index:2147483647;background:#5b21b6;color:#fff;border:2px solid #111827;border-radius:999px;padding:8px 14px;font:700 12.5px/1.3 -apple-system,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,0.28);";
+    toast.textContent = didFill ? `Change My Host: Filled ${fieldType} field ✓` : "Change My Host: Click inside an editable field first";
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2200);
+  }
+  return { filled: didFill, fieldType };
 }
 
 function robotsRuleMatches(pattern, targetPath) {
@@ -2445,4 +2580,130 @@ export function classifyCookie(cookie = {}) {
     session: Boolean(cookie?.session),
     bypassesCache: CACHE_BYPASS_COOKIE_RE.test(name),
   };
+}
+
+function normalizeComparableUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return { full: "", pathKey: "" };
+  try {
+    const u = new URL(rawUrl.trim());
+    const pathname = u.pathname === "/" ? "/" : u.pathname.replace(/\/+$/, "");
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    return {
+      full: `${u.protocol}//${host}${pathname}${u.search}`,
+      pathKey: `${host}${pathname}`,
+    };
+  } catch {
+    const cleaned = rawUrl.trim().toLowerCase().replace(/\/+$/, "");
+    return { full: cleaned, pathKey: cleaned };
+  }
+}
+
+/**
+ * Parses an XML sitemap (<urlset> or <sitemapindex>), extracts counts & sample URLs, and checks whether currentUrl is listed.
+ */
+export function parseSitemapXml(xmlText = "", currentUrl = "") {
+  const raw = String(xmlText || "").trim();
+  if (!raw || !/<(?:sitemapindex|urlset|loc)\b/i.test(raw)) {
+    return { kind: "unknown", count: 0, samples: [], containsCurrentUrl: currentUrl ? false : null };
+  }
+
+  const isIndex = /<\s*(?:[a-z0-9_-]+:)?sitemapindex\b/i.test(raw);
+  const isUrlset = /<\s*(?:[a-z0-9_-]+:)?urlset\b/i.test(raw);
+  const kind = isIndex ? "index" : isUrlset ? "urlset" : "unknown";
+
+  const locs = [];
+  const locRe = /<\s*(?:[a-z0-9_-]+:)?loc\b[^>]*>([\s\S]*?)<\/\s*(?:[a-z0-9_-]+:)?loc\s*>/gi;
+  let match;
+  while ((match = locRe.exec(raw)) !== null) {
+    const val = match[1].replace(/<!\[CDATA\[|\]\]>/g, "").trim();
+    if (val) locs.push(val);
+  }
+
+  let containsCurrentUrl = null;
+  if (currentUrl && kind === "urlset") {
+    const target = normalizeComparableUrl(currentUrl);
+    containsCurrentUrl = locs.some((loc) => {
+      const candidate = normalizeComparableUrl(loc);
+      return candidate.full === target.full || candidate.pathKey === target.pathKey;
+    });
+  } else if (currentUrl && kind === "unknown" && locs.length > 0) {
+    const target = normalizeComparableUrl(currentUrl);
+    containsCurrentUrl = locs.some((loc) => normalizeComparableUrl(loc).pathKey === target.pathKey);
+  }
+
+  return {
+    kind,
+    count: locs.length,
+    samples: locs.slice(0, 5),
+    containsCurrentUrl,
+  };
+}
+
+/**
+ * Evaluates Open Graph & Twitter/X share metadata for a live social card preview.
+ */
+export function evaluateSocialPreview(snapshot = {}) {
+  const title = String(snapshot?.ogTitle || snapshot?.twitterTitle || snapshot?.title || "").trim();
+  const description = String(snapshot?.ogDesc || snapshot?.twitterDesc || snapshot?.description || "").trim();
+  const rawImage = String(snapshot?.ogImage || snapshot?.twitterImage || "").trim();
+  const card = String(snapshot?.twitterCard || "").trim() || (rawImage ? "summary_large_image" : "summary");
+
+  let domain = "example.com";
+  try {
+    if (snapshot?.url) domain = new URL(snapshot.url).hostname.replace(/^www\./i, "");
+  } catch {
+    // Keep fallback domain.
+  }
+
+  let image = "";
+  if (rawImage) {
+    try {
+      image = snapshot?.url ? new URL(rawImage, snapshot.url).href : rawImage;
+    } catch {
+      image = rawImage;
+    }
+  }
+
+  const warnings = [];
+  if (!String(snapshot?.ogTitle || "").trim()) warnings.push("Missing og:title");
+  if (!rawImage) warnings.push("Missing og:image");
+  if (title.length > 70) warnings.push(`Title long (${title.length} chars > 70)`);
+  if (description.length > 160) warnings.push(`Desc long (${description.length} chars > 160)`);
+
+  return {
+    domain,
+    title: title || "(No share title found)",
+    description: description || "No og:description or meta description found.",
+    image,
+    card,
+    warnings,
+  };
+}
+
+/**
+ * Formats checked internal broken or redirected links as Markdown or RFC-4180 CSV.
+ */
+export function formatBrokenLinksExport(items = [], domain = "", format = "md") {
+  const list = Array.isArray(items) ? items : [];
+  const escCsv = (val) => {
+    const s = String(val ?? "");
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+
+  if (format === "csv") {
+    const rows = ["status,url,text"];
+    for (const item of list) {
+      rows.push([escCsv(item?.status ?? ""), escCsv(item?.url ?? ""), escCsv(item?.text ?? "")].join(","));
+    }
+    return rows.join("\n");
+  }
+
+  const header = domain ? `# Link Audit: ${domain}` : "# Link Audit";
+  const lines = [header, "", "| Status | URL | Link Text |", "| --- | --- | --- |"];
+  for (const item of list) {
+    const cleanText = String(item?.text || "").replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+    const cleanUrl = String(item?.url || "").replace(/\|/g, "\\|").trim();
+    lines.push(`| ${item?.status ?? "ERR"} | \`${cleanUrl}\` | ${cleanText || "—"} |`);
+  }
+  return lines.join("\n");
 }

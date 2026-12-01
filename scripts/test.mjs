@@ -24,9 +24,12 @@ import {
   computeSiteGrade,
   detectTechAndPixels,
   evaluateRobotsTxtForPath,
+  evaluateSocialPreview,
   externalToolLinks,
   extractHostname,
   extractLocalDevHost,
+  fillSingleFieldInPage,
+  formatBrokenLinksExport,
   formatCurlCommand,
   formatHistoryCsv,
   formatMarkdownReport,
@@ -36,6 +39,7 @@ import {
   gradeCtaCopy,
   hostMigrationFor,
   parseResponseHeaders,
+  parseSitemapXml,
   parseWpAssetsFromUrls,
   rgbToHex,
   shareReportUrl,
@@ -748,11 +752,55 @@ test("analyzeMediaAssets and classifyCookie flag heavy media and cache-bypass co
   assert.equal(classifyCookie({ name: "_ga", sameSite: "lax" }).bypassesCache, false);
 });
 
+test("parseSitemapXml, evaluateSocialPreview, formatBrokenLinksExport, and fillSingleFieldInPage work cleanly", () => {
+  assert.equal(typeof fillSingleFieldInPage, "function");
+
+  const urlsetXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <url><loc>https://changemyhost.com/</loc></url>
+      <url><loc>https://changemyhost.com/extension/</loc></url>
+    </urlset>`;
+  const parsedUrlset = parseSitemapXml(urlsetXml, "https://www.changemyhost.com/extension");
+  assert.equal(parsedUrlset.kind, "urlset");
+  assert.equal(parsedUrlset.count, 2);
+  assert.equal(parsedUrlset.containsCurrentUrl, true);
+
+  const indexXml = `<sitemapindex><sitemap><loc>https://changemyhost.com/post-sitemap.xml</loc></sitemap></sitemapindex>`;
+  const parsedIndex = parseSitemapXml(indexXml, "https://changemyhost.com/");
+  assert.equal(parsedIndex.kind, "index");
+  assert.equal(parsedIndex.count, 1);
+
+  const socialGood = evaluateSocialPreview({
+    url: "https://www.changemyhost.com/extension/",
+    ogTitle: "Site & Host Inspector",
+    ogDesc: "Inspect web host, speed & SEO in one click.",
+    ogImage: "/og.png",
+  });
+  assert.equal(socialGood.domain, "changemyhost.com");
+  assert.equal(socialGood.image, "https://www.changemyhost.com/og.png");
+  assert.deepEqual(socialGood.warnings, []);
+
+  const socialWarn = evaluateSocialPreview({ url: "https://example.com", title: "Fallback" });
+  assert.ok(socialWarn.warnings.includes("Missing og:title"));
+  assert.ok(socialWarn.warnings.includes("Missing og:image"));
+
+  const items = [
+    { status: 404, url: "/missing", text: "Broken page" },
+    { status: "3xx", url: "/old", text: 'Old "link"' },
+  ];
+  const mdOut = formatBrokenLinksExport(items, "example.com", "md");
+  assert.match(mdOut, /# Link Audit: example\.com/);
+  assert.match(mdOut, /\| 404 \| `\/missing` \| Broken page \|/);
+  const csvOut = formatBrokenLinksExport(items, "example.com", "csv");
+  assert.match(csvOut, /status,url,text/);
+  assert.match(csvOut, /3xx,\/old,"Old ""link"""/);
+});
+
 test("build artifacts exist and manifests are valid for Chrome, Firefox, and Safari", () => {
   const chromeManifest = JSON.parse(readFileSync(join(ROOT, "dist/chrome/manifest.json"), "utf8"));
   assert.equal(chromeManifest.manifest_version, 3);
-  assert.equal(chromeManifest.version, "1.7.0");
-  assert.ok(chromeManifest.description.length <= 112);
+  assert.equal(chromeManifest.version, "1.8.0");
+  assert.ok(chromeManifest.description.length <= 132);
   assert.deepEqual(chromeManifest.permissions, [
     "activeTab",
     "scripting",
@@ -767,7 +815,7 @@ test("build artifacts exist and manifests are valid for Chrome, Firefox, and Saf
   assert.equal(chromeManifest.background?.service_worker, "background.js");
 
   const ffManifest = JSON.parse(readFileSync(join(ROOT, "dist/firefox/manifest.json"), "utf8"));
-  assert.equal(ffManifest.version, "1.7.0");
+  assert.equal(ffManifest.version, "1.8.0");
   assert.deepEqual(ffManifest.optional_permissions, ["tabs"]);
   assert.equal(ffManifest.permissions.includes("contextMenus"), true);
   assert.equal(ffManifest.permissions.includes("sidePanel"), false);

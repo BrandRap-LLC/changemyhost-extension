@@ -2,9 +2,16 @@
 
 [![Change My Host Grade](https://changemyhost.com/api/badge?site=changemyhost.com)](https://changemyhost.com/audit/?site=changemyhost.com)
 
-One-click browser extension (`v1.7.0`) for Chrome, Edge, Firefox, and Safari (macOS) that replaces single-purpose stack, tag, indexability, form-filler, responsive, broken-link, cookie, and DNS add-ons with zero background tracking.
+One-click browser extension (`v1.8.0`) for Chrome, Edge, Firefox, and Safari (macOS) that replaces single-purpose stack, tag, indexability, form-filler, responsive, broken-link, cookie, and DNS add-ons with zero background tracking.
 
-## What's New in v1.7.0
+## What's New in v1.8.0
+
+- **Right-Click "Change My Host" Submenu (`Fill all` / `Fill this single field` / `Clear forms`) + `Alt+Shift+C` & Copy Last Email:** Right-click inside any editable field to fill just that field (`fillSingleFieldInPage`), fill the entire page/iframe (`allFrames: true`), or clear filled fields—with **Copy last email** in `More ▾` and `Alt+Shift+C` keyboard clear.
+- **Full-Page Stitched PNG Screenshot:** New **Full-page PNG** tool inside `More ▾` scrolls and stitches the entire page (auto-hides `position: fixed`/`sticky` headers after the first frame, capped at `12,000px`), keeping clipboard-first visible PNG copy (`Screenshot` + `↓`) intact.
+- **SEO Live Social Card Preview + 1-Click `Check sitemap`:** Renders a live Open Graph / Twitter/X card preview (1.91:1 thumbnail, title/description, warning chips for missing `og:image`/`og:title` or truncation) and validates `sitemap.xml` / `sitemap_index.xml` for whether the active URL is indexed.
+- **Box-Model Hover Inspector (`Font / box`) & Broken Links Filter/Export:** Hovering highlights elements cleanly with `tag.class (W×H px)`, padding, margin, radius, font, and colors (click copies CSS & box spec); Internal Link Check detects `3xx` redirects alongside broken links with **All / Broken / Redirects** filter pills + **Copy MD** & **CSV** export.
+
+## v1.7.0 Highlights
 
 - **Right-Click "Fill forms" Context Menu + All-Frames & Clear Forms:** Right-click any page or iframe (`HubSpot`/`Calendly`/`Typeform`), press `Alt+Shift+F`, or click **Fill forms** (`contextMenus` permission has zero browser install warnings). Supports randomized personas (`{{domain}}`, `{{ts}}`, `{{rand}}`), opt-in test passwords (`QaTest!2026#9`), React checkbox/radio triggers, search/honeypot skipping, and **Clear forms**.
 - **Top 3-Pill Glance Bar & Dedicated Mobile Tab:** Clickable Grade · Indexability · Responsive summary pills right below the domain, streamlined 4-button action bar (+ **More ▾**), and a dedicated **Mobile** tab for responsive QA, Core Web Vitals, and heavy images.

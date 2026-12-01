@@ -23,7 +23,7 @@
         <button id="refresh-active-tab-btn" type="button" class="topbar-btn hidden" title="Inspect the currently active browser tab">
           Active tab ↻
         </button>
-        <span class="pill">Site Inspector v1.7</span>
+        <span class="pill">Site Inspector v1.8</span>
       </div>
     </header>
 
@@ -93,10 +93,12 @@
         </div>
 
         <div id="more-tools-row" class="dev-bar dev-bar-more hidden" role="toolbar" aria-label="More developer tools">
-          <button id="clear-forms-btn" type="button" class="dev-btn" title="Reset filled inputs, selects &amp; checkboxes on this page">Clear forms</button>
+          <button id="full-screenshot-btn" type="button" class="dev-btn" title="Scroll &amp; stitch full-page PNG (auto-hides sticky headers, max 12,000px)">Full-page PNG</button>
+          <button id="clear-forms-btn" type="button" class="dev-btn" title="Reset filled inputs, selects &amp; checkboxes (Alt+Shift+C)">Clear forms</button>
+          <button id="copy-qa-email-btn" type="button" class="dev-btn hidden" title="Copy last generated QA email to clipboard">Copy last email</button>
           <button id="pin-before-btn" type="button" class="dev-btn" title="Pin current site state as Before snapshot for Migration Diff">Pin Before</button>
           <button id="clear-site-btn" type="button" class="dev-btn" title="Clear cookies, storage &amp; cache for this site and reload">Clear site data</button>
-          <button id="hover-inspect-btn" type="button" class="dev-btn" title="Hover any element on the page to inspect font &amp; hex color">Font / color</button>
+          <button id="hover-inspect-btn" type="button" class="dev-btn" title="Hover any element to inspect box dimensions, font &amp; colors (click copies CSS)">Font / box</button>
           <button id="copy-curl-btn" type="button" class="dev-btn" title="Copy curl -ILs command for this URL">Copy curl</button>
         </div>
 
@@ -129,7 +131,7 @@
             <input id="qa-password-checkbox" type="checkbox" />
             <span>Fill password fields (QaTest!2026#9)</span>
           </label>
-          <p class="row-detail">Tip: Right-click any page → Fill forms, or press Alt+Shift+F.</p>
+          <p class="row-detail">Tip: Right-click any page → Change My Host, or press Alt+Shift+F (fill) / Alt+Shift+C (clear).</p>
         </form>
 
         <div class="tab-bar" role="tablist" aria-label="Inspector sections">
@@ -323,7 +325,10 @@
           <div id="indexability-card" class="sec-card hidden">
             <div class="sec-card-head">
               <h2 class="sec-title">Indexability &amp; crawl</h2>
-              <span id="indexability-badge" class="badge"></span>
+              <div class="history-actions">
+                <button id="check-sitemap-btn" type="button" class="mini-btn">Check sitemap</button>
+                <span id="indexability-badge" class="badge"></span>
+              </div>
             </div>
             <p id="indexability-summary" class="diff-subtitle"></p>
             <ul id="indexability-signals" class="sec-list outline-list"></ul>
@@ -335,6 +340,7 @@
               <a id="idx-robots-url" href="/robots.txt" target="_blank" rel="noopener noreferrer">robots.txt ↗</a>
               <a id="idx-sitemap-url" href="/sitemap.xml" target="_blank" rel="noopener noreferrer">sitemap.xml ↗</a>
             </div>
+            <p id="sitemap-status" class="row-detail hidden"></p>
           </div>
 
           <div class="overlay-bar" role="group" aria-label="Live page overlays">
@@ -352,7 +358,18 @@
                 <button id="clear-links-btn" type="button" class="mini-btn hidden">Clear</button>
               </div>
             </div>
-            <p id="broken-links-status" class="sec-muted">Scan up to 50 internal links on this tab for 404/500 errors.</p>
+            <p id="broken-links-status" class="sec-muted">Scan up to 50 internal links on this tab for 404/500 &amp; redirect hops.</p>
+            <div id="broken-links-toolbar" class="broken-toolbar hidden">
+              <div class="broken-filters" role="group" aria-label="Filter link check results">
+                <button type="button" class="mini-btn broken-filter-btn is-active" data-filter="all">All</button>
+                <button type="button" class="mini-btn broken-filter-btn" data-filter="broken">Broken</button>
+                <button type="button" class="mini-btn broken-filter-btn" data-filter="redirect">Redirects</button>
+              </div>
+              <div class="history-actions">
+                <button id="broken-copy-md-btn" type="button" class="mini-btn">Copy MD</button>
+                <button id="broken-csv-btn" type="button" class="mini-btn">CSV</button>
+              </div>
+            </div>
             <ul id="broken-links-list" class="sec-list outline-list hidden"></ul>
           </div>
 
@@ -361,6 +378,25 @@
             <p id="serp-url" class="serp-url"></p>
             <p id="serp-title" class="serp-title"></p>
             <p id="serp-desc" class="serp-desc"></p>
+          </div>
+
+          <div id="social-card" class="sec-card social-card hidden">
+            <div class="sec-card-head">
+              <h2 class="sec-title">Social share preview</h2>
+              <span id="social-card-type" class="badge tone-ok">OG / X</span>
+            </div>
+            <div class="social-preview-box">
+              <div id="social-thumb-wrap" class="social-thumb-wrap">
+                <img id="social-thumb" class="social-thumb hidden" alt="" />
+                <span id="social-thumb-empty" class="social-thumb-empty">No og:image</span>
+              </div>
+              <div class="social-meta">
+                <p id="social-card-domain" class="social-domain"></p>
+                <p id="social-card-title" class="social-title"></p>
+                <p id="social-card-desc" class="social-desc"></p>
+              </div>
+            </div>
+            <div id="social-warnings" class="stack-chips hidden"></div>
           </div>
 
           <div id="seo-stats" class="seo-stats-grid hidden"></div>

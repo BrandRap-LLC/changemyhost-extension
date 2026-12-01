@@ -17,10 +17,10 @@ Inspect the infrastructure behind any website in one click, with no sign-up requ
 Built by Change My Host, Site & Host Inspector checks the active tab or any domain you type and displays:
 - Real web hosting provider (from server headers, reverse DNS, and IP ownership, noting when a CDN/WAF masks the origin)
 - Transparent A–F (0–100) infrastructure health grade pinned onto the active tab
-- 1-click QA Form Filler (with custom test email template) & visible-tab PNG Screenshot
-- Full Indexability & Crawlability Inspector (Meta Robots, HTTP X-Robots-Tag, path-specific robots.txt, Canonical & Google index shortcuts)
-- Mobile & Responsive QA (horizontal overflow detector + selector overlay, viewport meta, tap-target check & 390/768/1280/1440 device preview launcher)
-- Internal Broken Link Checker, Cookies & Session Viewer (flagging WP/Woo cache bypass), & Heavy Media (>300 KB) image audit
+- 1-click QA Form Filler (`Alt+Shift+F` / right-click submenu to fill all fields, fill a single focused field, or clear forms) + visible & full-page stitched PNG screenshots
+- Full Indexability & Crawlability Inspector (Meta Robots, HTTP X-Robots-Tag, path-specific robots.txt, 1-click `sitemap.xml` verification, Canonical, live OG/X Social Card preview & Google index shortcuts)
+- Mobile & Responsive QA (horizontal overflow detector + selector overlay, viewport meta, tap-target check & 390/768/1280/1440 + side-by-side 390+1440 device preview launcher)
+- Internal Broken & Redirect Link Checker (MD/CSV export), Box-Model Hover Inspector, Cookies & Session Viewer (flagging WP/Woo cache bypass), & Heavy Media (>300 KB) image audit
 - Live Core Web Vitals (TTFB, LCP, CLS) and DNS/TCP/TLS/TTFB/DOM/Load waterfall
 - Before / After Migration Diff & client-ready Migration Proof Markdown export
 - One-click "Scan open tabs" launcher for the Bulk Agency Site Scanner (up to 25 sites)
@@ -30,9 +30,9 @@ Built by Change My Host, Site & Host Inspector checks the active tab or any doma
 
 Privacy: Zero background tracking, zero analytics inside the extension. Runs strictly on click.
 
-### Permission Justifications (v1.7.0 Reviewers)
+### Permission Justifications (v1.8.0 Reviewers)
 - **`activeTab` & `scripting`:** Reads only the active tab's URL, DOM signals, and Navigation Timing vitals when the user clicks the toolbar icon (or **Active tab ↻**). No `<all_urls>` host access.
-- **`contextMenus`:** Registers the optional right-click **Fill forms (Change My Host)** menu item so testers can trigger the QA Form Filler without opening the popup (zero browser permission warning prompt).
+- **`contextMenus`:** Registers the **Change My Host** context submenu (**Fill forms (all fields)**, **Fill this single field**, **Clear forms**) so QA testers can populate or reset forms without opening the popup (zero browser permission warning prompt).
 - **`optional_permissions: ["tabs"]`:** Requested **only** when the user explicitly clicks **Scan tabs** to collect open public URLs in the current window and pass their domains to `https://changemyhost.com/tools/bulk-audit/?sites=...`.
 - **`sidePanel` (Chrome/Edge):** Allows the user to dock the inspector into the native browser Side Panel via the topbar button.
 - **`storage`:** Stores local inspection history (max 20), pinned Before/After migration snapshots, and optional UI/QA-fill preferences locally.

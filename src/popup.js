@@ -18,10 +18,12 @@ import {
   computeRiskAlerts,
   computeSiteGrade,
   detectTechAndPixels,
+  evaluateSocialPreview,
   externalToolLinks,
   extractHostname,
   extractLocalDevHost,
   fillFormsInPage,
+  formatBrokenLinksExport,
   formatCurlCommand,
   formatHistoryCsv,
   formatMarkdownReport,
@@ -31,6 +33,7 @@ import {
   gradeCtaCopy,
   hostMigrationFor,
   parseResponseHeaders,
+  parseSitemapXml,
   parseWpAssetsFromUrls,
   shareReportUrl,
   upsertHistory,
@@ -43,6 +46,7 @@ const HISTORY_KEY = "cmh_recent_reports";
 const SNAPSHOTS_KEY = "cmh_migration_snapshots";
 const HIDE_TIPS_KEY = "cmh_hide_migration_tips";
 const QA_FILL_PREFS_KEY = "cmh_qa_fill_prefs";
+const LAST_QA_EMAIL_KEY = "cmh_last_qa_email";
 const isSidePanelMode = new URLSearchParams(window.location.search).get("mode") === "sidepanel";
 
 const dockSidepanelBtn = document.getElementById("dock-sidepanel-btn");
@@ -74,7 +78,9 @@ const screenshotBtn = document.getElementById("screenshot-btn");
 const screenshotSaveBtn = document.getElementById("screenshot-save-btn");
 const moreToolsBtn = document.getElementById("more-tools-btn");
 const moreToolsRow = document.getElementById("more-tools-row");
+const fullScreenshotBtn = document.getElementById("full-screenshot-btn");
 const clearFormsBtn = document.getElementById("clear-forms-btn");
+const copyQaEmailBtn = document.getElementById("copy-qa-email-btn");
 const clearSiteBtn = document.getElementById("clear-site-btn");
 const hoverInspectBtn = document.getElementById("hover-inspect-btn");
 const copyCurlBtn = document.getElementById("copy-curl-btn");
@@ -97,6 +103,7 @@ const mediaMetaPill = document.getElementById("media-meta-pill");
 const mediaMetrics = document.getElementById("media-metrics");
 const mediaHeavyList = document.getElementById("media-heavy-list");
 const indexabilityCard = document.getElementById("indexability-card");
+const checkSitemapBtn = document.getElementById("check-sitemap-btn");
 const indexabilityBadge = document.getElementById("indexability-badge");
 const indexabilitySummary = document.getElementById("indexability-summary");
 const indexabilitySignals = document.getElementById("indexability-signals");
@@ -106,11 +113,24 @@ const idxRichResults = document.getElementById("idx-rich-results");
 const idxWayback = document.getElementById("idx-wayback");
 const idxRobotsUrl = document.getElementById("idx-robots-url");
 const idxSitemapUrl = document.getElementById("idx-sitemap-url");
+const sitemapStatus = document.getElementById("sitemap-status");
 const brokenLinksCard = document.getElementById("broken-links-card");
 const checkLinksBtn = document.getElementById("check-links-btn");
 const clearLinksBtn = document.getElementById("clear-links-btn");
 const brokenLinksStatus = document.getElementById("broken-links-status");
+const brokenLinksToolbar = document.getElementById("broken-links-toolbar");
+const brokenFilterBtns = Array.from(document.querySelectorAll(".broken-filter-btn"));
+const brokenCopyMdBtn = document.getElementById("broken-copy-md-btn");
+const brokenCsvBtn = document.getElementById("broken-csv-btn");
 const brokenLinksList = document.getElementById("broken-links-list");
+const socialCard = document.getElementById("social-card");
+const socialCardType = document.getElementById("social-card-type");
+const socialThumb = document.getElementById("social-thumb");
+const socialThumbEmpty = document.getElementById("social-thumb-empty");
+const socialCardDomain = document.getElementById("social-card-domain");
+const socialCardTitle = document.getElementById("social-card-title");
+const socialCardDesc = document.getElementById("social-card-desc");
+const socialWarnings = document.getElementById("social-warnings");
 const cookiesCard = document.getElementById("cookies-card");
 const cookiesTitle = document.getElementById("cookies-title");
 const cookiesBypassBadge = document.getElementById("cookies-bypass-badge");
@@ -219,6 +239,9 @@ let rotateViewports = false;
 let cookiesCache = [];
 let currentCookiesDomain = "";
 let currentDiffState = null;
+let lastQaEmail = "";
+let brokenLinksCache = [];
+let brokenLinksFilter = "all";
 let activeTabHost = "";
 let activeTabId = null;
 let activeTabName = "overview";
@@ -300,12 +323,16 @@ async function loadPrefsAndHistory() {
         SNAPSHOTS_KEY,
         HIDE_TIPS_KEY,
         QA_FILL_PREFS_KEY,
+        LAST_QA_EMAIL_KEY,
       ]);
       if (Array.isArray(data?.[HISTORY_KEY])) historyCache = data[HISTORY_KEY];
       if (data?.[SNAPSHOTS_KEY] && typeof data[SNAPSHOTS_KEY] === "object") {
         snapshotsCache = data[SNAPSHOTS_KEY];
       }
       hideMigrationTips = Boolean(data?.[HIDE_TIPS_KEY]);
+      if (typeof data?.[LAST_QA_EMAIL_KEY] === "string") {
+        lastQaEmail = data[LAST_QA_EMAIL_KEY];
+      }
       if (data?.[QA_FILL_PREFS_KEY] && typeof data[QA_FILL_PREFS_KEY] === "object") {
         qaFillPrefs = {
           emailPattern: String(data[QA_FILL_PREFS_KEY].emailPattern || ""),
@@ -322,6 +349,7 @@ async function loadPrefsAndHistory() {
   qaConsentCheckbox.checked = qaFillPrefs.autoCheckConsent;
   qaRandomizeCheckbox.checked = qaFillPrefs.randomizePersona;
   qaPasswordCheckbox.checked = qaFillPrefs.fillPasswords;
+  copyQaEmailBtn.classList.toggle("hidden", !lastQaEmail);
   showTipsBtn.classList.toggle("hidden", !hideMigrationTips);
   renderHistory();
 }
@@ -730,7 +758,12 @@ async function scanActiveTabLiveInfo(targetDomain) {
           hreflangs: Array.from(document.querySelectorAll('link[rel="alternate"][hreflang]'), (el) => el.getAttribute("hreflang") || "").filter(Boolean),
           h1Count: headings.filter((h) => h.tag === "H1").length,
           ogTitle: attr('meta[property="og:title"]', "content"),
+          ogDesc: attr('meta[property="og:description"]', "content"),
           ogImage: attr('meta[property="og:image"]', "content"),
+          twitterTitle: attr('meta[name="twitter:title"]', "content"),
+          twitterDesc: attr('meta[name="twitter:description"]', "content"),
+          twitterImage: attr('meta[name="twitter:image"]', "content"),
+          twitterCard: attr('meta[name="twitter:card"]', "content"),
           jsonLdRaw: Array.from(document.querySelectorAll('script[type="application/ld+json"]'), (el) => el.textContent || ""),
           headings,
           links,
@@ -765,11 +798,15 @@ async function scanActiveTabLiveInfo(targetDomain) {
     const payload = res?.[0]?.result;
     if (!payload?.snapshot) return null;
     const liveHeaders = parseResponseHeaders(payload.rawHeaders);
+    const robotsTextRaw = String(payload.siteFiles?.robotsTxt?.text || "");
+    const sitemapMatch = robotsTextRaw.match(/^\s*sitemap:\s*(\S+)/im);
     return {
       ...parseWpAssetsFromUrls(payload.snapshot.urls, payload.snapshot.protocol),
       stack: detectTechAndPixels(payload.snapshot),
       audit: analyzeSiteAudit(payload.snapshot, payload.siteFiles),
       indexability: analyzeIndexability(payload.snapshot, payload.siteFiles?.robotsTxt, liveHeaders),
+      social: evaluateSocialPreview(payload.snapshot),
+      robotsSitemapHint: sitemapMatch ? sitemapMatch[1].trim() : "",
       seo: analyzePageSeo(payload.snapshot),
       design: analyzeTypographyAndColors(payload.designSnapshot),
       liveHeaders,
@@ -984,17 +1021,25 @@ function renderSeoTab(report, liveTabInfo) {
   clearNode(headingOutlineList);
   clearNode(schemaChips);
   clearNode(brokenLinksList);
+  clearNode(socialWarnings);
+  brokenLinksCache = [];
+  brokenLinksFilter = "all";
+  for (const btn of brokenFilterBtns) btn.classList.toggle("is-active", btn.dataset.filter === "all");
   brokenLinksList.classList.add("hidden");
+  brokenLinksToolbar.classList.add("hidden");
   clearLinksBtn.classList.add("hidden");
-  brokenLinksStatus.textContent = "Scan up to 50 internal links on this tab for 404/500 errors.";
+  sitemapStatus.classList.add("hidden");
+  sitemapStatus.textContent = "";
+  brokenLinksStatus.textContent = "Scan up to 50 internal links on this tab for 404/500 & redirect hops.";
 
   const hasLive = Boolean(liveTabInfo?.audit && liveTabInfo?.seo);
   if (!hasLive) {
     indexabilityCard.classList.add("hidden");
     brokenLinksCard.classList.add("hidden");
-    seoTabNote.textContent = `Open ${report?.domain || "this site"} in the active tab to inspect indexability, SERP card, H1–H6 tree, guardrails, and page overlays.`;
+    seoTabNote.textContent = `Open ${report?.domain || "this site"} in the active tab to inspect indexability, SERP & social cards, H1–H6 tree, guardrails, and page overlays.`;
     seoTabNote.classList.remove("hidden");
     serpCard.classList.add("hidden");
+    socialCard.classList.add("hidden");
     seoStats.classList.add("hidden");
     headingsOutlineCard.classList.add("hidden");
     for (const btn of overlayButtons) btn.disabled = true;
@@ -1050,6 +1095,45 @@ function renderSeoTab(report, liveTabInfo) {
   serpTitle.textContent = seo.serp.title;
   serpDesc.textContent = seo.serp.description;
   serpCard.classList.remove("hidden");
+
+  const social = liveTabInfo.social;
+  if (social) {
+    socialCardType.textContent = social.card || "OG / X";
+    socialCardDomain.textContent = social.domain;
+    socialCardTitle.textContent = social.title;
+    socialCardDesc.textContent = social.description;
+    if (social.image) {
+      socialThumb.onerror = () => {
+        socialThumb.classList.add("hidden");
+        socialThumbEmpty.textContent = "Image failed to load";
+        socialThumbEmpty.classList.remove("hidden");
+      };
+      socialThumb.onload = () => {
+        socialThumb.classList.remove("hidden");
+        socialThumbEmpty.classList.add("hidden");
+      };
+      socialThumb.src = social.image;
+      socialThumb.classList.remove("hidden");
+      socialThumbEmpty.classList.add("hidden");
+    } else {
+      socialThumb.removeAttribute("src");
+      socialThumb.classList.add("hidden");
+      socialThumbEmpty.textContent = "No og:image set";
+      socialThumbEmpty.classList.remove("hidden");
+    }
+    if (social.warnings.length) {
+      for (const w of social.warnings) {
+        addChip(socialWarnings, w, "header-chip is-miss");
+      }
+      socialWarnings.classList.remove("hidden");
+    } else {
+      addChip(socialWarnings, "✓ Social card complete", "header-chip is-ok");
+      socialWarnings.classList.remove("hidden");
+    }
+    socialCard.classList.remove("hidden");
+  } else {
+    socialCard.classList.add("hidden");
+  }
 
   const stats = [
     [seo.wordCount.toLocaleString(), seo.readingMinutes ? `${seo.readingMinutes}m read` : "Words"],
@@ -2305,8 +2389,9 @@ hoverInspectBtn.addEventListener("click", async () => {
         }
 
         const toHex = (val) => {
-          const m = String(val || "").match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+          const m = String(val || "").match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?/);
           if (!m) return val || "";
+          if (m[4] !== undefined && Number(m[4]) === 0) return "transparent";
           return (
             "#" +
             [m[1], m[2], m[3]]
@@ -2315,26 +2400,58 @@ hoverInspectBtn.addEventListener("click", async () => {
           );
         };
 
+        const shortBox = (t, r, b, l) => {
+          if (t === r && r === b && b === l) return t;
+          if (t === b && l === r) return `${t} ${r}`;
+          return `${t} ${r} ${b} ${l}`;
+        };
+
         const box = document.createElement("div");
         box.id = EXISTING_ID;
         box.style.cssText =
-          "position:fixed;z-index:2147483647;pointer-events:none;background:#111827;color:#f9fafb;border:2px solid #fde047;border-radius:10px;padding:7px 10px;font:600 12px/1.4 -apple-system,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.4);max-width:290px;";
+          "position:fixed;z-index:2147483647;pointer-events:none;background:#111827;color:#f9fafb;border:2px solid #fde047;border-radius:10px;padding:7px 10px;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 24px rgba(0,0,0,0.45);max-width:320px;white-space:pre-line;";
         document.body.appendChild(box);
 
         let lastText = "";
+        let lastEl = null;
+        let lastOutline = "";
+        const clearHighlight = () => {
+          if (lastEl) {
+            lastEl.style.outline = lastOutline;
+            lastEl = null;
+          }
+        };
+
         const onMove = (ev) => {
           const target = ev.target;
           if (!(target instanceof Element) || target === box) return;
+          if (lastEl !== target) {
+            clearHighlight();
+            lastEl = target;
+            lastOutline = target.style.outline;
+            target.style.outline = "2px dashed #fde047";
+          }
           const st = getComputedStyle(target);
+          const rect = target.getBoundingClientRect();
           const fam = st.fontFamily.split(",")[0].replace(/["']/g, "").trim();
           const fg = toHex(st.color);
           const bg = toHex(st.backgroundColor);
-          lastText = `${fam} ${st.fontSize} w${st.fontWeight} | text ${fg} | bg ${bg}`;
-          box.textContent = `${lastText} (click to copy, Esc to exit)`;
-          box.style.left = `${Math.min(window.innerWidth - 300, ev.clientX + 14)}px`;
-          box.style.top = `${Math.min(window.innerHeight - 60, ev.clientY + 14)}px`;
+          const tag = target.tagName.toLowerCase();
+          const cls =
+            typeof target.className === "string" && target.className.trim()
+              ? `.${target.className.trim().split(/\s+/).slice(0, 2).join(".")}`
+              : "";
+          const pad = shortBox(st.paddingTop, st.paddingRight, st.paddingBottom, st.paddingLeft);
+          const mar = shortBox(st.marginTop, st.marginRight, st.marginBottom, st.marginLeft);
+          const rad = st.borderRadius && st.borderRadius !== "0px" ? ` | rad ${st.borderRadius}` : "";
+          const dims = `${Math.round(rect.width)}×${Math.round(rect.height)}px`;
+          lastText = `${tag}${cls} (${dims})\npad ${pad} | mar ${mar}${rad}\n${fam} ${st.fontSize} w${st.fontWeight} | text ${fg} | bg ${bg}`;
+          box.textContent = `${lastText}\nClick to copy CSS · Esc exits`;
+          box.style.left = `${Math.min(window.innerWidth - 332, ev.clientX + 14)}px`;
+          box.style.top = `${Math.min(window.innerHeight - 96, ev.clientY + 14)}px`;
         };
         const cleanup = () => {
+          clearHighlight();
           document.removeEventListener("mousemove", onMove, true);
           document.removeEventListener("click", onClick, true);
           document.removeEventListener("keydown", onKey, true);
@@ -2346,6 +2463,12 @@ hoverInspectBtn.addEventListener("click", async () => {
           ev.stopPropagation();
           if (lastText && navigator.clipboard?.writeText) navigator.clipboard.writeText(lastText).catch(() => {});
           cleanup();
+          const toast = document.createElement("div");
+          toast.style.cssText =
+            "position:fixed;right:18px;bottom:18px;z-index:2147483647;background:#5b21b6;color:#fff;border:2px solid #111827;border-radius:999px;padding:7px 14px;font:700 12px/1.3 -apple-system,sans-serif;";
+          toast.textContent = "Change My Host: Copied box & style spec ✓";
+          document.body.appendChild(toast);
+          setTimeout(() => toast.remove(), 1800);
         };
         const onKey = (ev) => {
           if (ev.key === "Escape") cleanup();
@@ -2464,6 +2587,10 @@ async function fillActiveTabForms() {
   const profile = generateQaFormProfile(domain, qaFillPrefs.emailPattern, new Date(), {
     randomize: qaFillPrefs.randomizePersona !== false,
   });
+  lastQaEmail = profile.email;
+  copyQaEmailBtn.classList.remove("hidden");
+  extApi?.storage?.local?.set?.({ [LAST_QA_EMAIL_KEY]: profile.email }).catch(() => {});
+
   const opts = {
     checkConsent: qaFillPrefs.autoCheckConsent !== false,
     fillPasswords: Boolean(qaFillPrefs.fillPasswords),
@@ -2499,7 +2626,7 @@ async function fillActiveTabForms() {
   }
 }
 
-clearFormsBtn.addEventListener("click", async () => {
+async function clearActiveTabForms() {
   if (!activeTabId || !extApi?.scripting?.executeScript) return;
   const orig = "Clear forms";
   clearFormsBtn.disabled = true;
@@ -2508,11 +2635,13 @@ clearFormsBtn.addEventListener("click", async () => {
     try {
       res = await extApi.scripting.executeScript({
         target: { tabId: activeTabId, allFrames: true },
+        args: [{ showToast: false }],
         func: clearFormsInPage,
       });
     } catch {
       res = await extApi.scripting.executeScript({
         target: { tabId: activeTabId },
+        args: [{ showToast: false }],
         func: clearFormsInPage,
       });
     }
@@ -2526,6 +2655,17 @@ clearFormsBtn.addEventListener("click", async () => {
       clearFormsBtn.disabled = false;
     }, 1400);
   }
+}
+
+clearFormsBtn.addEventListener("click", clearActiveTabForms);
+
+copyQaEmailBtn.addEventListener("click", async () => {
+  if (!lastQaEmail) return;
+  const ok = await copyText(lastQaEmail);
+  copyQaEmailBtn.textContent = ok ? "Copied email!" : "Failed";
+  setTimeout(() => {
+    copyQaEmailBtn.textContent = "Copy last email";
+  }, 1400);
 });
 
 fillFormsBtn.addEventListener("click", fillActiveTabForms);
@@ -2560,6 +2700,9 @@ document.addEventListener("keydown", (e) => {
   if (e.altKey && e.shiftKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
     fillActiveTabForms();
+  } else if (e.altKey && e.shiftKey && e.key.toLowerCase() === "c") {
+    e.preventDefault();
+    clearActiveTabForms();
   }
 });
 
@@ -2571,6 +2714,125 @@ function downloadDataUrl(dataUrl, filename) {
   a.click();
   a.remove();
 }
+
+function loadImgFromDataUrl(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+}
+
+fullScreenshotBtn.addEventListener("click", async () => {
+  if (!activeTabId || !extApi?.scripting?.executeScript || !extApi?.tabs?.captureVisibleTab) return;
+  const orig = "Full-page PNG";
+  fullScreenshotBtn.disabled = true;
+  fullScreenshotBtn.textContent = "Stitching…";
+
+  let metrics = null;
+  try {
+    const mRes = await extApi.scripting.executeScript({
+      target: { tabId: activeTabId },
+      func: () => ({
+        totalWidth: Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth || 0, window.innerWidth),
+        totalHeight: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0, window.innerHeight),
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        dpr: window.devicePixelRatio || 1,
+        origX: window.scrollX,
+        origY: window.scrollY,
+      }),
+    });
+    metrics = mRes?.[0]?.result;
+    if (!metrics || !metrics.viewportHeight) throw new Error("No metrics");
+
+    const maxTotalCssH = Math.min(Math.max(metrics.totalHeight, metrics.viewportHeight), 12000);
+    const stepH = Math.max(120, metrics.viewportHeight);
+    const positions = [];
+    for (let y = 0; y < maxTotalCssH && positions.length < 15; y += stepH) {
+      positions.push(y);
+    }
+
+    const frames = [];
+    for (let i = 0; i < positions.length; i += 1) {
+      const targetY = positions[i];
+      if (i === 1) {
+        await extApi.scripting.executeScript({
+          target: { tabId: activeTabId },
+          func: () => {
+            for (const el of document.querySelectorAll("body *")) {
+              const st = getComputedStyle(el);
+              if (st.position === "fixed" || st.position === "sticky") {
+                el.setAttribute("data-cmh-fixed-hidden", st.visibility || "visible");
+                el.style.visibility = "hidden";
+              }
+            }
+          },
+        });
+      }
+      await extApi.scripting.executeScript({
+        target: { tabId: activeTabId },
+        args: [targetY],
+        func: (y) => {
+          window.scrollTo({ top: y, left: 0, behavior: "instant" });
+        },
+      });
+      await new Promise((r) => setTimeout(r, i === 0 ? 180 : 560));
+      const actualYRes = await extApi.scripting.executeScript({
+        target: { tabId: activeTabId },
+        func: () => window.scrollY,
+      });
+      const actualY = Number(actualYRes?.[0]?.result ?? targetY);
+      const dataUrl = await extApi.tabs.captureVisibleTab(null, { format: "png" });
+      if (dataUrl) frames.push({ y: actualY, dataUrl });
+      if (actualY + metrics.viewportHeight >= maxTotalCssH - 2) break;
+    }
+
+    if (!frames.length) throw new Error("No captured frames");
+    const firstImg = await loadImgFromDataUrl(frames[0].dataUrl);
+    const scale = firstImg.width / Math.max(1, metrics.viewportWidth);
+    const canvasW = firstImg.width;
+    const lastFrame = frames[frames.length - 1];
+    const canvasH = Math.min(Math.round((lastFrame.y + metrics.viewportHeight) * scale), 24000);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvasW;
+    canvas.height = canvasH;
+    const ctx = canvas.getContext("2d");
+    for (const f of frames) {
+      const img = f === frames[0] ? firstImg : await loadImgFromDataUrl(f.dataUrl);
+      ctx.drawImage(img, 0, Math.round(f.y * scale));
+    }
+
+    const stitchedUrl = canvas.toDataURL("image/png");
+    const slug = (currentReport?.domain || activeTabHost || "page").replace(/[^a-z0-9.-]+/gi, "-");
+    downloadDataUrl(stitchedUrl, `cmh-${slug}-full.png`);
+    fullScreenshotBtn.textContent = "Saved full!";
+  } catch {
+    fullScreenshotBtn.textContent = "Failed";
+  } finally {
+    if (activeTabId && extApi?.scripting?.executeScript) {
+      await extApi.scripting
+        .executeScript({
+          target: { tabId: activeTabId },
+          args: [metrics?.origX || 0, metrics?.origY || 0],
+          func: (ox, oy) => {
+            for (const el of document.querySelectorAll("[data-cmh-fixed-hidden]")) {
+              const prev = el.getAttribute("data-cmh-fixed-hidden");
+              el.style.visibility = prev === "visible" ? "" : prev;
+              el.removeAttribute("data-cmh-fixed-hidden");
+            }
+            window.scrollTo({ top: oy, left: ox, behavior: "instant" });
+          },
+        })
+        .catch(() => {});
+    }
+    setTimeout(() => {
+      fullScreenshotBtn.textContent = orig;
+      fullScreenshotBtn.disabled = false;
+    }, 1700);
+  }
+});
 
 screenshotBtn.addEventListener("click", async () => {
   if (!extApi?.tabs?.captureVisibleTab) return;
@@ -2666,13 +2928,143 @@ customVpForm.addEventListener("submit", (e) => {
   openSizedPreview(targetUrl, w, h);
 });
 
+checkSitemapBtn.addEventListener("click", async () => {
+  if (!activeTabId || !extApi?.scripting?.executeScript) return;
+  const orig = "Check sitemap";
+  checkSitemapBtn.disabled = true;
+  checkSitemapBtn.textContent = "Checking…";
+  sitemapStatus.classList.remove("hidden");
+  sitemapStatus.textContent = "Fetching sitemap.xml…";
+
+  try {
+    const hint = currentLiveTabInfo?.robotsSitemapHint || "";
+    const res = await extApi.scripting.executeScript({
+      target: { tabId: activeTabId },
+      args: [hint],
+      func: async (hintUrl) => {
+        const candidates = [
+          hintUrl,
+          `${window.location.origin}/sitemap.xml`,
+          `${window.location.origin}/sitemap_index.xml`,
+        ].filter(Boolean);
+        for (const url of candidates) {
+          try {
+            const r = await fetch(url, { signal: AbortSignal.timeout(4500) });
+            if (r.ok) {
+              const text = await r.text();
+              if (/<(?:urlset|sitemapindex|loc)\b/i.test(text)) {
+                return { ok: true, url, status: r.status, text: text.slice(0, 250000) };
+              }
+            }
+          } catch {
+            // Try next candidate URL.
+          }
+        }
+        return { ok: false };
+      },
+    });
+    const out = res?.[0]?.result;
+    if (!out?.ok) {
+      sitemapStatus.textContent = "No XML sitemap found at /sitemap.xml or /sitemap_index.xml.";
+      return;
+    }
+    const parsed = parseSitemapXml(out.text, activeTabUrl);
+    if (parsed.kind === "index") {
+      sitemapStatus.textContent = `Sitemap Index (${parsed.count} child sitemaps) at ${out.url}`;
+    } else if (parsed.kind === "urlset") {
+      const inc = parsed.containsCurrentUrl === true ? "✓ Current URL listed" : "Current URL not found in sitemap";
+      sitemapStatus.textContent = `Sitemap (${parsed.count} URLs) · ${inc}`;
+    } else {
+      sitemapStatus.textContent = `Valid XML at ${out.url} (${parsed.count} <loc> entries)`;
+    }
+  } catch {
+    sitemapStatus.textContent = "Could not fetch sitemap on this origin.";
+  } finally {
+    checkSitemapBtn.textContent = orig;
+    checkSitemapBtn.disabled = false;
+  }
+});
+
+function renderFilteredBrokenLinks() {
+  clearNode(brokenLinksList);
+  const filtered = brokenLinksCache.filter((item) => {
+    if (brokenLinksFilter === "broken") return item.kind === "broken";
+    if (brokenLinksFilter === "redirect") return item.kind === "redirect";
+    return true;
+  });
+  if (!filtered.length) {
+    brokenLinksList.classList.add("hidden");
+    return;
+  }
+  for (const item of filtered.slice(0, 25)) {
+    const li = document.createElement("li");
+    li.className = "sec-row";
+    const jumpBtn = document.createElement("button");
+    jumpBtn.type = "button";
+    jumpBtn.className = "sec-hop-url broken-jump-btn";
+    jumpBtn.textContent = item.url;
+    jumpBtn.title = "Scroll to link on page";
+    jumpBtn.addEventListener("click", async () => {
+      await extApi.scripting
+        .executeScript({
+          target: { tabId: activeTabId },
+          args: [item.url],
+          func: (rel) => {
+            const match = Array.from(document.querySelectorAll("[data-cmh-broken-url]")).find(
+              (el) => el.getAttribute("data-cmh-broken-url") === rel,
+            );
+            if (match) match.scrollIntoView({ behavior: "smooth", block: "center" });
+          },
+        })
+        .catch(() => {});
+    });
+    const badge = document.createElement("span");
+    badge.className = `badge ${item.kind === "broken" ? "tone-slow" : "tone-ok"}`;
+    badge.textContent = String(item.status);
+    li.appendChild(jumpBtn);
+    li.appendChild(badge);
+    brokenLinksList.appendChild(li);
+  }
+  brokenLinksList.classList.remove("hidden");
+}
+
+for (const fBtn of brokenFilterBtns) {
+  fBtn.addEventListener("click", () => {
+    brokenLinksFilter = fBtn.dataset.filter || "all";
+    for (const b of brokenFilterBtns) b.classList.toggle("is-active", b === fBtn);
+    renderFilteredBrokenLinks();
+  });
+}
+
+brokenCopyMdBtn.addEventListener("click", async () => {
+  if (!brokenLinksCache.length) return;
+  const md = formatBrokenLinksExport(brokenLinksCache, currentReport?.domain || activeTabHost || "", "md");
+  const ok = await copyText(md);
+  brokenCopyMdBtn.textContent = ok ? "Copied!" : "Failed";
+  setTimeout(() => {
+    brokenCopyMdBtn.textContent = "Copy MD";
+  }, 1300);
+});
+
+brokenCsvBtn.addEventListener("click", () => {
+  if (!brokenLinksCache.length) return;
+  const csv = formatBrokenLinksExport(brokenLinksCache, currentReport?.domain || activeTabHost || "", "csv");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const slug = (currentReport?.domain || activeTabHost || "links").replace(/[^a-z0-9.-]+/gi, "-");
+  downloadDataUrl(url, `cmh-${slug}-links.csv`);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
 checkLinksBtn.addEventListener("click", async () => {
   if (!activeTabId || !extApi?.scripting?.executeScript) return;
   const orig = checkLinksBtn.textContent;
   checkLinksBtn.disabled = true;
   checkLinksBtn.textContent = "Scanning…";
   clearNode(brokenLinksList);
+  brokenLinksCache = [];
   brokenLinksList.classList.add("hidden");
+  brokenLinksToolbar.classList.add("hidden");
   clearLinksBtn.classList.add("hidden");
   brokenLinksStatus.textContent = "Testing up to 50 internal links on this tab…";
 
@@ -2711,25 +3103,30 @@ checkLinksBtn.addEventListener("click", async () => {
         }
 
         const targets = Array.from(map.entries());
-        const broken = [];
+        const issues = [];
+        let brokenCount = 0;
+        let redirectCount = 0;
         let idx = 0;
         const worker = async () => {
           while (idx < targets.length) {
             const current = targets[idx++];
             const [url, info] = current;
             let status = 0;
+            let redirected = false;
             try {
               let r = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(4000) });
               if (r.status === 405 || r.status === 501) {
                 r = await fetch(url, { method: "GET", signal: AbortSignal.timeout(4000) });
               }
               status = r.status;
+              redirected = Boolean(r.redirected);
             } catch {
               status = 0;
             }
+            const relUrl = url.replace(origin, "") || "/";
             if (status === 0 || status >= 400) {
-              const relUrl = url.replace(origin, "") || "/";
-              broken.push({ url: relUrl, status: status || "ERR", text: info.text });
+              brokenCount += 1;
+              issues.push({ url: relUrl, status: status || "ERR", kind: "broken", text: info.text });
               for (const el of info.els) {
                 el.setAttribute("data-cmh-broken-url", relUrl);
                 el.style.outline = "2px dashed #dc2626";
@@ -2740,11 +3137,17 @@ checkLinksBtn.addEventListener("click", async () => {
                 b.textContent = String(status || "ERR");
                 el.appendChild(b);
               }
+            } else if (redirected) {
+              redirectCount += 1;
+              issues.push({ url: relUrl, status: "3xx", kind: "redirect", text: info.text });
+              for (const el of info.els) {
+                el.setAttribute("data-cmh-broken-url", relUrl);
+              }
             }
           }
         };
         await Promise.all(Array.from({ length: Math.min(6, Math.max(1, targets.length)) }, () => worker()));
-        return { checked: targets.length, broken, skippedExternal };
+        return { checked: targets.length, brokenCount, redirectCount, issues, skippedExternal };
       },
     });
     const out = res?.[0]?.result;
@@ -2752,39 +3155,14 @@ checkLinksBtn.addEventListener("click", async () => {
       brokenLinksStatus.textContent = "Could not scan links on this tab.";
       return;
     }
-    brokenLinksStatus.textContent = `Checked ${out.checked} internal links (${out.skippedExternal} external skipped) · ${out.broken.length} broken`;
-    if (out.broken.length) {
+    brokenLinksCache = out.issues || [];
+    brokenLinksStatus.textContent = `Checked ${out.checked} internal (${out.skippedExternal} ext skipped) · ${out.brokenCount} broken · ${out.redirectCount} 3xx`;
+    if (brokenLinksCache.length) {
       clearLinksBtn.classList.remove("hidden");
-      for (const item of out.broken.slice(0, 20)) {
-        const li = document.createElement("li");
-        li.className = "sec-row";
-        const jumpBtn = document.createElement("button");
-        jumpBtn.type = "button";
-        jumpBtn.className = "sec-hop-url broken-jump-btn";
-        jumpBtn.textContent = item.url;
-        jumpBtn.title = "Scroll to broken link on page";
-        jumpBtn.addEventListener("click", async () => {
-          await extApi.scripting
-            .executeScript({
-              target: { tabId: activeTabId },
-              args: [item.url],
-              func: (rel) => {
-                const match = Array.from(document.querySelectorAll("[data-cmh-broken-url]")).find(
-                  (el) => el.getAttribute("data-cmh-broken-url") === rel,
-                );
-                if (match) match.scrollIntoView({ behavior: "smooth", block: "center" });
-              },
-            })
-            .catch(() => {});
-        });
-        const badge = document.createElement("span");
-        badge.className = "badge tone-slow";
-        badge.textContent = String(item.status);
-        li.appendChild(jumpBtn);
-        li.appendChild(badge);
-        brokenLinksList.appendChild(li);
-      }
-      brokenLinksList.classList.remove("hidden");
+      brokenLinksToolbar.classList.remove("hidden");
+      brokenLinksFilter = "all";
+      for (const b of brokenFilterBtns) b.classList.toggle("is-active", b.dataset.filter === "all");
+      renderFilteredBrokenLinks();
     }
   } catch {
     brokenLinksStatus.textContent = "Link check blocked on this page.";
@@ -2809,6 +3187,8 @@ clearLinksBtn.addEventListener("click", async () => {
     })
     .catch(() => {});
   clearLinksBtn.classList.add("hidden");
+  brokenLinksToolbar.classList.add("hidden");
+  brokenLinksCache = [];
   clearNode(brokenLinksList);
   brokenLinksList.classList.add("hidden");
   brokenLinksStatus.textContent = "Cleared page markers. Click Check links to re-scan.";
