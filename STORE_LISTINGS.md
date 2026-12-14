@@ -67,11 +67,11 @@ npm run ship -- 1.9.0 --headline "Short release title" --notes "Point 1|Point 2"
 1. **Firefox Add-ons (Free, fastest review):**
    - Upload `dist/changemyhost-firefox.zip` at `https://addons.mozilla.org/developers/addon/submit/distribution`
    - Choose **On this site** (listed public add-on)
-   - Data collection: `None` (already declared in `manifest.json`)
+   - Data collection: `Browsing activity` (already declared in `manifest.json`), because a lookup sends the checked domain to changemyhost.com
 2. **Chrome Web Store ($5 one-time dev fee):**
    - Upload `dist/changemyhost-chrome-edge.zip` at `https://chrome.google.com/webstore/devconsole`
    - Store icon: `src/icons/icon-128.png`
-   - Privacy practices: Single purpose (`Inspect the current website's hosting, DNS, MX email, CMS, SSL, and TTFB speed`), Data usage: None / Not sold.
+   - Privacy practices: Single purpose (`Inspect the current website's hosting, DNS, MX email, CMS, SSL, and TTFB speed`), Data usage: tick **Web history** (a lookup sends the checked domain to changemyhost.com), then read each certification and tick it only if it is true for the website too.
 3. **Microsoft Edge Add-ons (Free, same Chrome zip):**
    - Upload `dist/changemyhost-chrome-edge.zip` at `https://partner.microsoft.com/dashboard/microsoftedge/overview`
    - Store logo: `src/icons/icon-300.png` (or resize `src/icons/icon-512.png` if needed; Edge uses 300×300).

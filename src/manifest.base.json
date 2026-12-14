@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Change My Host — Site & Host Inspector",
   "short_name": "Change My Host",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "A–F grade, host, right-click Form Filler, Full-page PNG, Social card, Mobile QA, Vitals & DNS.",
   "homepage_url": "https://changemyhost.com/extension/",
   "permissions": [
