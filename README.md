@@ -47,7 +47,7 @@ Local and private sites (`localhost`, `.local`, `.test`, private IPs) are checke
 
 There is no tracking, no analytics, and no account. The extension does nothing on a page until you click its icon, use its right-click menu, or press its shortcut. It opens a welcome page once, right after you install it.
 
-Checking a site sends that site's domain to changemyhost.com and nothing else. Three things go further, and only if you use them:
+Checking a site sends that site's domain to changemyhost.com and nothing else. Firefox calls this "browsing activity" and says so when you install. Three things go further, and only if you use them:
 
 - **Scan open tabs** lists the domains first, lets you untick any, then sends the rest to changemyhost.com.
 - **Follow tabs** in the side panel checks every public site you switch to. It is off by default.

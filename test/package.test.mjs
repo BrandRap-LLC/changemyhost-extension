@@ -45,6 +45,11 @@ test("each browser gets its own background and panel settings", () => {
   assert.equal(manifests.firefox.sidebar_action.default_panel, "popup.html?mode=sidepanel");
   assert.equal(manifests.firefox.browser_specific_settings.gecko.id, "site-inspector@changemyhost.com");
   assert.equal(manifests.firefox.browser_specific_settings.gecko.strict_min_version, "140.0");
+  assert.deepEqual(
+    manifests.firefox.browser_specific_settings.gecko.data_collection_permissions,
+    { required: ["browsingActivity"] },
+    "lookups send a domain, so Firefox users must be told",
+  );
   assert.equal(manifests.firefox.browser_specific_settings.gecko_android.strict_min_version, "142.0");
   assert.equal(manifests.safari.side_panel, undefined);
 });

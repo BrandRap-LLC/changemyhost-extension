@@ -36,7 +36,8 @@ export function buildManifests() {
         gecko: {
           id: "site-inspector@changemyhost.com",
           strict_min_version: "140.0",
-          data_collection_permissions: { required: ["none"] },
+          // A lookup sends the checked domain to changemyhost.com. Mozilla counts domains as browsing activity.
+          data_collection_permissions: { required: ["browsingActivity"] },
         },
         gecko_android: { strict_min_version: "142.0" },
       },
