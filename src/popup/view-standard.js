@@ -4,6 +4,13 @@ import { buildMigrationSnapshot, buildRows, computeMigrationDiff, computeRiskAle
 import { $, badge, cell, h, listRow, show } from "./dom.js";
 import { liveNote, settings, state, zone } from "./state.js";
 
+const NOT_GRADED_NOTE = {
+  unreachable: "The site did not answer, so this shows its public DNS and domain records only.",
+  blocked: "The site blocked our automatic check, so it has no grade. It may work fine for visitors.",
+  error: "The site answered with an error page, so it has no grade.",
+  incomplete: "Some checks did not finish, so there is no grade yet. Try again in 10 minutes.",
+};
+
 function renderHead(grade) {
   show($("report-head"), Boolean(state.domain));
   $("report-domain").textContent = state.domain;
@@ -151,7 +158,8 @@ export function renderStandard() {
 
   show($("report-body"), Boolean(report || live));
   show($("report-rows"), Boolean(report));
-  show($("unreachable-note"), Boolean(report) && !report.reachable);
+  show($("not-graded-note"), Boolean(report?.notGraded));
+  $("not-graded-note").textContent = NOT_GRADED_NOTE[report?.notGraded] ?? "";
   if (report) renderRows();
   renderPageCard();
 

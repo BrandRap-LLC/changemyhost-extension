@@ -53,6 +53,46 @@ test("cookie helpers match only cookies the site would receive", () => {
   assert.equal("value" in classifyCookie({ name: "sid", value: "secret" }), false);
 });
 
+test("block pages, error pages and unfinished checks get no grade", () => {
+  const answer = (over) => ({
+    domain: "shop.com",
+    reachable: true,
+    email: { name: "Google Workspace" },
+    emailAuth: { spf: true, dmarc: true },
+    speed: { ms: 90, https: true, redirectsToHttps: true },
+    security: { headers: { hsts: true, csp: true, xFrameOptions: true, xContentTypeOptions: true } },
+    http: { status: 200 },
+    ...over,
+  });
+  const graded = normalizeReport(answer());
+  assert.equal(graded.notGraded, undefined);
+  assert.equal(computeSiteGrade(graded).grade, "A");
+
+  // With and without `state`, which older API answers do not send.
+  const cases = [
+    [{ http: { status: 403 } }, "blocked"],
+    [{ http: { status: 200 }, state: "blocked" }, "blocked"],
+    [{ http: { status: 404 } }, "error"],
+    [{ http: { status: 503 } }, "error"],
+    [{ http: { status: 522 } }, "unreachable"],
+    [{ state: "ok", unchecked: ["email"] }, "incomplete"],
+    [{ state: "ok", unchecked: ["emailAuth"], emailAuth: undefined }, "incomplete"],
+  ];
+  for (const [over, expected] of cases) {
+    const report = normalizeReport(answer(over));
+    const grade = computeSiteGrade(report);
+    assert.equal(report.notGraded, expected, JSON.stringify(over));
+    assert.equal(grade.grade, null, JSON.stringify(over));
+    assert.equal(grade.score, null);
+    // Readings of a block or error page say nothing about the site.
+    if (expected !== "incomplete") assert.equal(report.speed ?? report.security, undefined);
+  }
+  assert.equal(normalizeReport(answer({ http: { status: 522 } })).reachable, false);
+  // No email on the domain: nothing is missing when SPF and DMARC were not checked.
+  const noEmail = normalizeReport(answer({ email: { name: "No email on this domain" }, emailAuth: undefined, unchecked: ["emailAuth"] }));
+  assert.equal(computeSiteGrade(noEmail).grade, "A");
+});
+
 test("a site that did not answer is not graded", () => {
   const dead = normalizeReport({ domain: "gone.org", reachable: false, dns: { name: "X", nameservers: ["a"] } });
   const grade = computeSiteGrade(dead);

@@ -14,6 +14,22 @@ function finding(v) {
 }
 
 /**
+ * Why a report cannot be graded, or "" when it can. Same rules as the website's src/lib/site-grade.ts.
+ * `state` is missing from older answers, so the HTTP status decides then.
+ */
+function notGradedReason(src) {
+  const status = num(obj(src.http)?.status) ?? 0;
+  if ((status >= 520 && status <= 527) || status === 530 || src.reachable !== true) return "unreachable";
+  if (src.state === "unreachable" || src.state === "blocked" || src.state === "error") return src.state;
+  if ([401, 403, 407, 429, 451].includes(status)) return "blocked";
+  if (status >= 400) return "error";
+  const unchecked = strList(src.unchecked);
+  const email = str(obj(src.email)?.name);
+  const hasEmail = Boolean(email) && email !== "No email on this domain";
+  return unchecked.includes("email") || (hasEmail && unchecked.includes("emailAuth")) ? "incomplete" : "";
+}
+
+/**
  * Validates a /api/lookup response and drops anything malformed, so one bad field cannot break the
  * popup. Returns null when the payload is not a report at all.
  */
@@ -22,7 +38,11 @@ export function normalizeReport(raw) {
   const domain = str(src?.domain, 253).toLowerCase();
   if (!domain) return null;
 
-  const report = { domain, site: str(src.site, 2000), reachable: src.reachable === true };
+  const notGraded = notGradedReason(src);
+  const report = { domain, site: str(src.site, 2000), reachable: notGraded !== "unreachable" };
+  if (notGraded) report.notGraded = notGraded;
+  // Speed and headers of a block or error page describe that page, not the site.
+  const sawSite = !notGraded || notGraded === "incomplete";
   for (const key of ["host", "cdn", "dns", "email", "build"]) {
     const f = finding(src[key]);
     if (f) report[key] = f;
@@ -38,7 +58,7 @@ export function normalizeReport(raw) {
   }
   const auth = obj(src.emailAuth);
   if (auth) report.emailAuth = { spf: bool(auth.spf), dmarc: bool(auth.dmarc) };
-  const speed = obj(src.speed);
+  const speed = sawSite && obj(src.speed);
   if (speed) {
     report.speed = {
       ms: num(speed.ms),
@@ -49,7 +69,7 @@ export function normalizeReport(raw) {
   if (str(obj(src.server)?.ip)) {
     report.server = { ip: str(src.server.ip, 64), network: str(src.server.network) };
   }
-  const security = obj(src.security);
+  const security = sawSite && obj(src.security);
   if (security) {
     const exposed = obj(security.wpExposed);
     report.security = {
@@ -76,7 +96,7 @@ const HOST_MAIL_RE = /own or their web host|cpanel|godaddy|bluehost|hostgator|si
  */
 export function computeSiteGrade(report, liveTabInfo = null, now = new Date()) {
   // With no web response there is nothing to score. A perfect 100 for a dead site would be wrong.
-  if (!report || typeof report !== "object" || report.isLocal || (!report.speed && !report.security)) {
+  if (!report || typeof report !== "object" || report.isLocal || report.notGraded || (!report.speed && !report.security)) {
     return { grade: null, score: null, color: "#4b5563", label: "Not graded", reasons: [] };
   }
 
