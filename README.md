@@ -9,7 +9,7 @@ One click shows who hosts a website, how healthy it is, and what is on the page 
 - **Web overview & downloads:** https://changemyhost.com/extension/
 - **Chrome / Edge:** https://chromewebstore.google.com/detail/fcnnmcdolgmhakofjldfaaiidnehinna
 - **Firefox:** https://addons.mozilla.org/en-US/firefox/addon/changemyhost-site-inspector/
-- **Safari (macOS):** https://apps.apple.com/app/id6839954295
+- **Safari (macOS):** not in the App Store yet. You can [build it yourself](#load-it-yourself).
 
 ## What it does
 
