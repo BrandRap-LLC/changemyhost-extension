@@ -94,7 +94,7 @@ npm run test:browser
 
 - `build` writes `dist/chrome`, `dist/firefox`, `dist/safari`, and the two store ZIPs.
 - `test` covers the logic and the packages. It builds first.
-- `test:browser` uses the built extension in a real Chromium and Firefox against a fake site and a fake API, so it never contacts a live site. It looks for a Playwright Chromium and for Firefox in the usual places. Set `CHROMIUM_PATH` or `FIREFOX_PATH` to use others. A browser it cannot find is skipped. Regular Chrome does not accept test extensions this way.
+- `test:browser` uses the built extension in a real Chromium and Firefox against a fake site and a fake API, so it never contacts a live site. It looks for a Playwright Chromium and for Firefox in the usual places. Set `CHROMIUM_PATH` or `FIREFOX_PATH` to use others. Regular Chrome works too. A browser it cannot find is skipped. The Mac must be unlocked, or the popup will not open.
 - `npm run build:safari` recreates the Xcode project. Run it only after adding a top-level file or folder to `src/`.
 - `npm run hooks:install` runs the tests before each push.
 
