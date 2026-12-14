@@ -63,10 +63,15 @@ if (dirtyStatus && !opts.allowDirty && !opts.dryRun) {
 
 console.log(`\n=== Shipping Change My Host Extension v${targetVersion} (${opts.dryRun ? "DRY RUN" : "LIVE"}) ===\n`);
 
-console.log("1. Syntax checking JS files...");
-run("node", ["--check", "src/lib.js"]);
-run("node", ["--check", "src/popup.js"]);
-run("node", ["--check", "src/background.js"]);
+// This script pushes main. Run from another branch it would release code that main does not have.
+const branch = runCapture("git", ["branch", "--show-current"]);
+if (branch !== "main" && !opts.dryRun) {
+  console.error(`Releases go out from main, but this is "${branch}". Merge first, or use --dry-run.`);
+  process.exit(1);
+}
+
+console.log("1. Running tests (also checks syntax and builds the packages)...");
+run("npm", ["test"]);
 
 if (targetVersion !== currentVersion) {
   if (opts.dryRun) {
@@ -79,16 +84,15 @@ if (targetVersion !== currentVersion) {
   console.log(`2. Keeping current version v${targetVersion}`);
 }
 
-console.log("3. Building Chrome/Edge & Firefox packages + running extension unit tests...");
+console.log("3. Building the Chrome/Edge, Firefox and Safari packages...");
 run("node", ["scripts/build.mjs"]);
-run("node", ["--test", "scripts/test.mjs"]);
 
 const postBuildDirty = runCapture("git", ["status", "--porcelain"], ROOT);
 if (opts.dryRun) {
   console.log("4. [dry-run] Skipping git commit/push.");
 } else if (postBuildDirty) {
   console.log("4. Committing & pushing changemyhost-extension...");
-  run("git", ["add", "package.json", "src/", "scripts/", "README.md", "STORE_LISTINGS.md", "safari", ".githooks"]);
+  run("git", ["add", "package.json", "src/", "scripts/", "test/", "README.md", "STORE_LISTINGS.md", "safari", ".githooks"]);
   run("git", ["commit", "-m", `Release v${targetVersion}${opts.headline ? `: ${opts.headline}` : ""}`]);
   run("git", ["push", "origin", "main"]);
 } else {

@@ -9,7 +9,8 @@ export function isValidSemver(version) {
 }
 
 /**
- * Deterministic strictly increasing integer build number from semver (e.g. 1.8.0 -> 10800).
+ * Build number from a version, for example 1.8.0 -> 10800. Two digits each for minor and patch keep
+ * it increasing.
  */
 export function semverToBuildNumber(version) {
   const clean = String(version ?? "").trim();
@@ -17,19 +18,18 @@ export function semverToBuildNumber(version) {
     throw new Error(`Invalid semver version "${version}". Expected X.Y.Z (e.g. 1.9.0).`);
   }
   const [major, minor, patch] = clean.split(".").map(Number);
+  if (minor > 99 || patch > 99) throw new Error(`Version "${clean}" is too high: minor and patch must be below 100.`);
   return major * 10000 + minor * 100 + patch;
 }
 
 /**
- * Atomically updates extension version across package.json, manifest.base.json, popup.html, and Safari Xcode project.
+ * Updates the extension version across package.json, manifest.base.json, and the Safari Xcode project.
  */
 export function bumpExtensionVersion(nextVersion, rootDir = DEFAULT_ROOT) {
   const clean = String(nextVersion ?? "").trim();
   if (!isValidSemver(clean)) {
     throw new Error(`Invalid semver "${nextVersion}". Use X.Y.Z (e.g. 1.9.0).`);
   }
-  const [major, minor] = clean.split(".");
-  const shortLabel = `${major}.${minor}`;
   const buildNum = String(semverToBuildNumber(clean));
   const updatedFiles = [];
 
@@ -44,19 +44,6 @@ export function bumpExtensionVersion(nextVersion, rootDir = DEFAULT_ROOT) {
   manifest.version = clean;
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   updatedFiles.push("src/manifest.base.json");
-
-  const popupHtmlPath = join(rootDir, "src", "popup.html");
-  if (existsSync(popupHtmlPath)) {
-    const html = readFileSync(popupHtmlPath, "utf8");
-    const nextHtml = html.replace(
-      /(Site Inspector v)\d+\.\d+(?:\.\d+)?/,
-      `$1${shortLabel}`,
-    );
-    if (nextHtml !== html) {
-      writeFileSync(popupHtmlPath, nextHtml);
-      updatedFiles.push("src/popup.html");
-    }
-  }
 
   const xcprojPath = join(
     rootDir,

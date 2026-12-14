@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test scripts/test.mjs",
+    "build:safari": "node scripts/build-safari.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node --test --test-concurrency=1 test/e2e/*.test.mjs",
     "bump": "node scripts/bump-version.mjs",
     "setup-secrets": "node scripts/setup-secrets.mjs",
     "publish:stores": "node scripts/publish-stores.mjs",
