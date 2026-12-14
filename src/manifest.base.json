@@ -7,7 +7,21 @@
   "homepage_url": "https://changemyhost.com/extension/",
   "permissions": ["activeTab", "scripting", "storage", "browsingData", "cookies", "contextMenus"],
   "optional_permissions": ["tabs"],
+  "optional_host_permissions": ["*://*/*"],
   "host_permissions": ["https://changemyhost.com/*"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: blob:; connect-src https://changemyhost.com; base-uri 'none'; form-action 'none'"
+  },
+  "commands": {
+    "fill-forms": {
+      "suggested_key": { "default": "Alt+Shift+F" },
+      "description": "Fill the forms on this page with test data"
+    },
+    "clear-forms": {
+      "suggested_key": { "default": "Alt+Shift+C" },
+      "description": "Clear the forms on this page"
+    }
+  },
   "action": {
     "default_title": "Inspect this site — Change My Host",
     "default_popup": "popup.html",

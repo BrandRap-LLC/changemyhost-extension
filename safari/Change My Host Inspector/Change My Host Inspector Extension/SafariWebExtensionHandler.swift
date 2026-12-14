@@ -2,7 +2,7 @@
 //  SafariWebExtensionHandler.swift
 //  Change My Host Inspector Extension
 //
-//  Created by Samyar Dastmalchi on 11/27/26.
+//  Created by Samyar on 12/13/26.
 //
 
 import SafariServices

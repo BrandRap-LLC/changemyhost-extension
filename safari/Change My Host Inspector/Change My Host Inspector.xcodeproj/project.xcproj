@@ -62,12 +62,15 @@
           "path": "<PROJECT>/Change My Host Inspector Extension",
           "name": "Resources",
           "children": [
-            { "path": "../../../dist/chrome/popup.js", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
-            { "path": "../../../dist/chrome/popup.html", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
-            { "path": "../../../dist/chrome/lib.js", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
-            { "path": "../../../dist/chrome/icons", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
-            { "path": "../../../dist/chrome/manifest.json", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
-            { "path": "../../../dist/chrome/popup.css", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
+            { "path": "../../../dist/safari/page", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
+            { "path": "../../../dist/safari/popup", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
+            { "path": "../../../dist/safari/popup.js", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
+            { "path": "../../../dist/safari/background.js", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
+            { "path": "../../../dist/safari/popup.html", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
+            { "path": "../../../dist/safari/icons", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
+            { "path": "../../../dist/safari/manifest.json", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
+            { "path": "../../../dist/safari/lib", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
+            { "path": "../../../dist/safari/popup.css", "target-membership": [ "Change My Host Inspector Extension/resources" ] },
           ],
         },
         { "path": "SafariWebExtensionHandler.swift", "target-membership": [ "Change My Host Inspector Extension/compile-sources" ] },
@@ -77,15 +80,15 @@
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/Change My Host Inspector.app", "id": "B9EDD26530B99998008E01EF", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/Change My Host Inspector Extension.appex", "id": "B9EDD28030B99999008E01EF", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Change My Host Inspector/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/Change My Host Inspector.app", "id": "0CF0B3EF30CF5D030021B4D9", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/Change My Host Inspector Extension.appex", "id": "0CF0B40A30CF5D030021B4D9", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Change My Host Inspector/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
   "targets": [
     {
       "name": "Change My Host Inspector",
-      "id": "B9EDD26430B99998008E01EF",
+      "id": "0CF0B3EE30CF5D020021B4D9",
       "product": "Products/Change My Host Inspector.app",
       "product-type": "application",
       "dependencies": [
@@ -142,7 +145,7 @@
       },
     }, {
       "name": "Change My Host Inspector Extension",
-      "id": "B9EDD27F30B99999008E01EF",
+      "id": "0CF0B40930CF5D030021B4D9",
       "product": "Products/Change My Host Inspector Extension.appex",
       "product-type": "app-extension",
       "build-phases": [
