@@ -2,23 +2,40 @@
   "manifest_version": 3,
   "name": "Change My Host — Site & Host Inspector",
   "short_name": "Change My Host",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "A–F grade, host, right-click Form Filler, Full-page PNG, Social card, Mobile QA, Vitals & DNS.",
   "homepage_url": "https://changemyhost.com/extension/",
-  "permissions": ["activeTab", "scripting", "storage", "browsingData", "cookies", "contextMenus"],
-  "optional_permissions": ["tabs"],
-  "optional_host_permissions": ["*://*/*"],
-  "host_permissions": ["https://changemyhost.com/*"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "browsingData",
+    "cookies",
+    "contextMenus"
+  ],
+  "optional_permissions": [
+    "tabs"
+  ],
+  "optional_host_permissions": [
+    "*://*/*"
+  ],
+  "host_permissions": [
+    "https://changemyhost.com/*"
+  ],
   "content_security_policy": {
     "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: blob:; connect-src https://changemyhost.com; base-uri 'none'; form-action 'none'"
   },
   "commands": {
     "fill-forms": {
-      "suggested_key": { "default": "Alt+Shift+F" },
+      "suggested_key": {
+        "default": "Alt+Shift+F"
+      },
       "description": "Fill the forms on this page with test data"
     },
     "clear-forms": {
-      "suggested_key": { "default": "Alt+Shift+C" },
+      "suggested_key": {
+        "default": "Alt+Shift+C"
+      },
       "description": "Clear the forms on this page"
     }
   },
